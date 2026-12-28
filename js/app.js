@@ -128,7 +128,7 @@ $('tools').onclick = e => { const b = e.target.closest('button'); if (b) setTool
 $('colors').onclick = e => { const b = e.target.closest('[data-c]'); if (b) setColor(b.dataset.c); };
 $('custom').oninput = e => setColor(e.target.value);
 $('size').oninput = e => { cfg(prefs.tool).size = e.target.value ** 2; ui(); }; $('alpha').oninput = e => { cfg(prefs.tool).alpha = +e.target.value; ui(); };
-const guard = g => { proj.guard = g; ui(); if (E.undos.length) changed(); toast(g ? 'Color stays in the shape you start in' : 'Color goes wherever you do'); };
+const guard = g => { proj.guard = g; ui(); if (E.undos.length) changed(); toast(g ? 'Auto-mask: color stays inside the shape you start in' : 'Freehand: no mask, color goes anywhere'); };
 $('stay').onclick = () => guard(true); $('free').onclick = () => guard(false); $('finger').onclick = () => { prefs.finger = !prefs.finger; ui(); };
 const undo = () => { if (E.undo()) changed(); }, redo = () => { if (E.redo()) changed(); };
 $('undo').onclick = undo; $('redo').onclick = redo; $('back').onclick = gallery; $('fit').onclick = () => fit(); $('clear').onclick = () => { E.clear(); changed(); toast('Page cleared. Undo brings it back.'); };

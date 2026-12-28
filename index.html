@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <title>neenpaint</title>
-<meta name="claude:search" content="neenpaint, a cute unicorn-themed coloring app for iPad, Apple Pencil, finger or mouse. Upload any coloring page and its line art is extracted for you, or draw on a blank page. Color with marker, crayon, pencil, watercolor, airbrush or fill, with auto-masking that keeps color inside the lines, or without it. Save pictures to an account and post them to a shared gallery. Pastel pink and blue with stars and hearts; also a paint or drawing app.">
+<meta name="claude:search" content="neenpaint, a cute unicorn-themed coloring app for iPad, Apple Pencil, finger or mouse. Upload any coloring page and its line art is extracted for you, or draw on a blank page. Color with marker, crayon, pencil, watercolor, airbrush or fill, with auto-mask, which keeps color inside the lines, or freehand. Save pictures to an account and post them to a shared gallery. Pastel pink and blue with stars and hearts; also a paint or drawing app.">
 <script>if (location.pathname === '/neenpaint') history.replaceState(null, '', '/neenpaint/'); // so js/ and art/ load from neena.dev/neenpaint too</script>
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
 <link rel="icon" href="art/icon-180.png"><link rel="apple-touch-icon" href="art/icon-180.png"><meta name="theme-color" content="#cfe4fc"><meta name="apple-mobile-web-app-title" content="neenpaint"><meta name="apple-mobile-web-app-capable" content="yes">
@@ -62,7 +62,7 @@ dialog{border:3px solid var(--ink);border-radius:0;max-height:94dvh;overflow:aut
 </main>
 <main id="editor" hidden>
 <div id="top"><button id="back">All pages</button><div id="title"></div>
-<div id="modes" role="group" aria-label="Coloring mode"><button id="stay">Stay in the lines</button><button id="free">No guardrail</button></div>
+<div id="modes" role="group" aria-label="Coloring mode"><button id="stay">Auto-mask</button><button id="free">Freehand</button></div>
 <button id="undo">Undo</button><button id="redo">Redo</button><button id="fit">Fit</button><button id="finger"></button><button id="clear">Clear</button><button id="save">Save or share</button></div>
 <div id="tools" role="group" aria-label="Tools"></div>
 <div id="stage"><div id="sheet"><canvas id="paint"></canvas><canvas id="lines"></canvas></div><div id="ring" hidden></div></div>
