@@ -66,14 +66,14 @@ async function gallery() {
 }
 // Redraws the lists only, so a sync finishing never closes a picture
 async function cards() {
-  const a = await list(); $('mineWrap').hidden = !a.length;
+  const a = await list(), n = a.length + mine.filter(p => !p.hidden && cloud.sees(p)).length; $('lockP').textContent = 'upload a page, color it and keep it on all your devices. it\'s free.' + (n ? ' the pictures already on this device will be there when you log in.' : ''); $('mineWrap').hidden = !a.length;
   $('mine').replaceChildren(...a.map(m => kept(m.thumb, m.page ? findPage(m.page)?.name || 'Picture' : 'Blank page', () => open(m), () => drop(m.id), async () => { await open(m); if (proj?.id === m.id) $('save').click(); })));
   $('start').querySelectorAll('.kept').forEach(e => e.remove()); $('start').append(...mine.filter(p => !p.hidden && cloud.sees(p)).map(p => kept(p.thumb, p.name, () => fresh(p.id), () => dropPage(p))));
 }
 $('gallery').addEventListener('click', e => { const b = e.target.closest('[data-new]'); if (b) fresh(b.dataset.new); });
 
 // ---------- upload: find the lines ----------
-let up1 = null, upT = 0; $('upload').onclick = () => $('file').click();
+let up1 = null, upT = 0; $('upload').onclick = () => locked() ? signIn(true) : $('file').click();
 $('file').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; try { const i = await picture(f); if (!i.naturalWidth) throw 0; up1 = i; } catch { return toast(/pdf/i.test(f.type) ? 'PDFs do not work yet. Take a screenshot of the page and upload that.' : "That file isn't a picture this browser can open."); }
   $('upName').value = f.name.replace(/\.[^.]*$/, '').replace(/[-_]+/g, ' ').slice(0, 40); $('level').value = 0; $('gap').value = 5; $('up').showModal(); preview(); };
 const sizeTo = area => { const a = up1.naturalWidth / up1.naturalHeight, h = Math.sqrt(area / Math.max(.4, Math.min(2.5, a))); return [Math.round(area / h), Math.round(h)]; };
@@ -94,6 +94,7 @@ $('upGo').onclick = async () => {
 };
 let opening = 0;
 async function open(m, isNew) {
+  if (locked()) return signIn(true);
   const turn = ++opening, slow = setTimeout(() => toast('opening…'), 500); try { await load(m, isNew, () => turn === opening); } finally { clearTimeout(slow); }
 }
 async function load(m, isNew, wanted) {
@@ -192,35 +193,38 @@ stage.addEventListener('pointerup', up(false)); stage.addEventListener('pointerc
 function ring(e) { const c = cfg(prefs.tool).size * view.s, [x, y] = loc(e), r = $('ring'); r.hidden = !c; r.style.cssText = `width:${c}px;height:${c}px;transform:translate(${x - c / 2}px,${y - c / 2}px)`; }
 for (const n of ['touchstart', 'touchmove']) stage.addEventListener(n, e => e.preventDefault(), { passive: false }); for (const n of ['gesturestart', 'dblclick']) $('editor').addEventListener(n, e => e.preventDefault());
 // ---------- account ----------
+// Coloring needs an account; looking at the shared gallery does not
+const locked = () => cloud.on && !cloud.me;
 function account() {
+  $('lock').hidden = !locked(); $('mineAll').hidden = locked();
   const u = cloud.me; $('nav').hidden = $('acct').hidden = !cloud.on; $('acct').textContent = u ? u.username : 'log in';
-  $('saved').hidden = !cloud.on; $('saved').textContent = u ? cloud.state : 'only on this device for now. log in to keep them on all your devices.';
-  $('where').textContent = u ? 'your pictures and templates are private to your account. only what you post to the shared gallery is public.' : 'pictures and templates save by themselves on this device. nothing leaves it unless you log in.';
+  $('saved').hidden = !cloud.on; $('saved').textContent = cloud.state;
+  $('where').textContent = u ? 'your pictures and templates are private to your account. only what you post to the shared gallery is public.' : 'pictures and templates save by themselves on this device.';
 }
 const say = (id, s) => { $(id).textContent = s; };
 let joining = false, then = null;
 function signIn(join, after) { joining = join; then = after || null; $('inH').textContent = join ? 'make an account' : 'log in'; $('inGo').textContent = join ? 'make my account' : 'log in'; $('inSwap').textContent = join ? 'i have an account' : 'i am new here'; $('inNote').hidden = !join; $('inPass').autocomplete = join ? 'new-password' : 'current-password'; $('inG').hidden = !cloud.google; if (cloud.google) $('inG').href = cloud.google; say('inErr', ''); if (!$('in').open) $('in').showModal(); }
 $('inSwap').onclick = () => signIn(!joining, then); $('inNo').onclick = () => $('in').close();
-$('inForm').onsubmit = async e => { e.preventDefault(); $('inGo').disabled = true; try { cloud.me = (await cloud.api('POST', joining ? 'join' : 'login', { username: $('inName').value, password: $('inPass').value })).user; $('inPass').value = ''; $('in').close(); toast('hi ' + cloud.me.username + '!'); if (proj) proj.owner ||= cloud.me.id; account(); shared(); cloud.sync(); then?.(); } catch (x) { say('inErr', x.message); } finally { $('inGo').disabled = false; } };
+$('inForm').onsubmit = async e => { e.preventDefault(); $('inGo').disabled = true; try { cloud.me = (await cloud.api('POST', joining ? 'join' : 'login', { username: $('inName').value, password: $('inPass').value })).user; $('inPass').value = ''; $('in').close(); toast('hi ' + cloud.me.username + '!'); if (proj) proj.owner ||= cloud.me.id; account(); await cards(); if (!proj) show('mine'); cloud.sync(); then?.(); } catch (x) { say('inErr', x.message); } finally { $('inGo').disabled = false; } };
 $('acct').onclick = () => { if (!cloud.me) return signIn(false); $('meName').value = cloud.me.username; $('meG').hidden = !cloud.google || cloud.me.google; if (cloud.google) $('meG').href = cloud.google; $('meTip').textContent = cloud.me.google ? 'you can log in with google.' : cloud.google ? 'connect google so a forgotten password can\'t lock you out.' : 'keep your password safe. there is no way to reset it yet.'; say('meErr', ''); $('me').showModal(); };
 $('meNo').onclick = () => $('me').close();
 $('meForm').onsubmit = async e => { e.preventDefault(); try { cloud.me = (await cloud.api('POST', 'rename', { username: $('meName').value })).user; account(); $('me').close(); toast('saved'); shared(); } catch (x) { say('meErr', x.message); } };
-const bye = async () => { cloud.me = null; cloud.state = ''; $('me').close(); account(); await gallery(); shared(); };
+const bye = async () => { cloud.me = null; cloud.state = ''; $('me').close(); account(); await gallery(); show('all'); };
 $('meOut').onclick = async () => { await cloud.sync(); try { await cloud.api('POST', 'logout'); await bye(); toast('logged out. your pictures are waiting in your account.'); } catch (x) { say('meErr', x.message); } };
 $('meDel').onclick = async () => {
-  if (!await ask('delete your account?', 'your account, its saved pictures and your shared posts will be gone for good. pictures already on this device stay here.', 'delete account')) return;
-  const id = cloud.me.id; try { await cloud.api('POST', 'leave', { username: cloud.me.username }); for (const k of ['picture', 'page']) for (const x of await cloud.app.all(k)) if (x.owner === id) await cloud.app.mark(k, x.id, { owner: undefined, synced: undefined }); await bye(); toast('account deleted. the pictures on this device are still here.'); } catch (x) { say('meErr', x.message); }
+  if (!await ask('delete your account?', 'your account, its saved pictures and your shared posts will be gone for good. pictures on this device stay, but you need an account to open them.', 'delete account')) return;
+  const id = cloud.me.id; try { await cloud.api('POST', 'leave', { username: cloud.me.username }); for (const k of ['picture', 'page']) for (const x of await cloud.app.all(k)) if (x.owner === id) await cloud.app.mark(k, x.id, { owner: undefined, synced: undefined }); await bye(); toast('account deleted'); } catch (x) { say('meErr', x.message); }
 };
 
 // ---------- shared gallery ----------
 let tab = 'mine', posts = [], look = null, asked = 0;
 function show(t) { tab = t; $('tabMine').ariaPressed = t === 'mine'; $('tabAll').ariaPressed = t === 'all'; $('myStuff').hidden = t !== 'mine'; $('allWrap').hidden = t !== 'all'; if (t === 'all') shared(); }
-$('tabMine').onclick = () => show('mine'); $('tabAll').onclick = () => show('all');
+$('lockJoin').onclick = () => signIn(true); $('lockIn').onclick = () => signIn(false); $('tabMine').onclick = () => show('mine'); $('tabAll').onclick = () => show('all');
 const post = (p, review) => { const li = document.createElement('li'); li.innerHTML = '<button class="card"><img alt=""><span></span><small></small></button>'; li.querySelector('img').src = p.thumb; li.querySelector('span').textContent = p.title; li.querySelector('small').textContent = 'by ' + p.by + (review ? ` · reported ${p.reports}x` : ''); li.children[0].onclick = () => see(p, review); return li; };
 async function shared(more) {
   if (!cloud.on || tab !== 'all') return; const n = ++asked;
   try { const j = await cloud.api('GET', 'shared' + (more ? '?before=' + posts.at(-1).at : '')), rev = cloud.me?.admin ? (await cloud.api('GET', 'review')).posts : []; if (n !== asked) return; posts = more ? [...posts, ...j.posts] : j.posts;
-    $('all').replaceChildren(...posts.map(p => post(p))); $('more').hidden = !j.more; $('allNote').textContent = posts.length ? 'finished pictures from everyone. to add yours, open a picture and tap save or share.' : 'nothing here yet. be the first! open a picture and tap save or share.';
+    $('all').replaceChildren(...posts.map(p => post(p))); $('more').hidden = !j.more; $('allNote').textContent = (posts.length ? 'pictures people chose to post. ' : 'nothing here yet. be the first! ') + (locked() ? 'log in to color and post yours.' : 'to add yours, tap the share button on one of your pictures.');
     $('revWrap').hidden = !rev.length; $('rev').replaceChildren(...rev.map(p => post(p, true)));
   } catch (x) { if (n === asked) $('allNote').textContent = 'the shared gallery couldn\'t load: ' + x.message; }
 }
@@ -239,7 +243,7 @@ async function share() {
 $('shareGo').onclick = share;
 
 ui(); (async () => {
-  try { mine = await tx('readonly', (m, a, g) => g.getAll()); } catch {} await cloud.init(); account(); await gallery(); cloud.sync();
+  try { mine = await tx('readonly', (m, a, g) => g.getAll()); } catch {} await cloud.init(); account(); await gallery(); if (locked()) show('all'); cloud.sync();
   const back = new URLSearchParams(location.search).get('signin'); if (back) { history.replaceState(null, '', location.pathname); toast({ linked: 'google is connected', used: 'that google account already has its own neenpaint account' }[back] || 'google sign-in didn\'t work. try again.'); }
 })();
 }

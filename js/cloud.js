@@ -2,13 +2,16 @@
 // Records on this device carry `owner` (whose account) and `synced` (the version the account has).
 const newId = k => k + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 class Cloud {
-  constructor(app) { this.app = app; this.me = null; this.on = false; this.google = null; this.busy = null; this.again = false; this.state = ''; }
+  constructor(app) { this.app = app; this.user = null; this.on = false; this.google = null; this.busy = null; this.again = false; this.state = ''; }
   async api(method, path, data) {
     const raw = data instanceof Blob || data instanceof ArrayBuffer; let r;
     try { r = await fetch('api/' + path, { method, headers: { 'x-neenpaint': '1', ...(data && !raw ? { 'content-type': 'application/json' } : {}) }, body: raw ? data : data && JSON.stringify(data) }); } catch { throw Error('no connection. try again in a bit'); }
     const j = await r.json().catch(() => null); if (!r.ok || !j) { if (r.status === 401 && this.me) this.me = null; throw Object.assign(Error(j?.error || 'something went wrong. try again'), { status: r.status }); } return j;
   }
-  async init() { try { const j = await this.api('GET', 'me'); this.on = true; this.me = j.user; this.google = j.google; } catch (e) { this.on = e.status >= 500 || !navigator.onLine; } }
+  // Remembered on the device, so a logged-in person can still color with no internet
+  get me() { return this.user; }
+  set me(u) { this.user = u; try { u ? localStorage.setItem('neenpaint-me', JSON.stringify(u)) : localStorage.removeItem('neenpaint-me'); } catch {} }
+  async init() { try { const j = await this.api('GET', 'me'); this.on = true; this.me = j.user; this.google = j.google; } catch (e) { this.on = !e.status || e.status >= 500; if (this.on) try { this.user = JSON.parse(localStorage.getItem('neenpaint-me')); } catch {} } }
   sees(x) { return !x.owner || x.owner === this.me?.id; } // someone else's account on a shared iPad stays out of sight
   dels(v) { const k = 'coloring-dels'; try { if (v) localStorage.setItem(k, JSON.stringify(v)); return JSON.parse(localStorage.getItem(k)) || []; } catch { return []; } }
   forget(x) { if (x.owner && x.synced) { this.dels([...this.dels(), { id: x.id, owner: x.owner }]); this.sync(); } }

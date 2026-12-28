@@ -9,10 +9,10 @@ It's a cute unicorn coloring book made for iPad and Apple Pencil: https://neena.
 - **Line art extraction.** Upload a photo, scan or screenshot of a coloring page. The app evens out shadows and paper color, separates ink from paper with an automatic (Otsu) threshold, and removes specks. `detectLines` in `js/engine.js`.
 - **Auto-mask** (automatic region masking). A flood fill labels every closed shape and bridges small gaps in the lines. Each stroke is then masked to the shape it starts in, so it can't spill into the next one. `findRegions` in `js/engine.js`.
 - **Freehand** paints with no mask, and a **blank page** starts with no line art.
-- **Saved gallery.** Pictures always save on the device. With an account (Google, or a username and password) they are also backed up and show up on your other devices. Only you can see them.
-- **Shared gallery.** Post a finished picture for everyone to see. A reported picture is hidden until it is reviewed.
+- **Saved gallery.** Pictures save on the device and to your account (Google, or a username and password), so they show up on your other devices. Only you can see them.
+- **Shared gallery.** Anyone can look, no account needed. Pictures are private until you choose to post one. A reported picture is hidden until it is reviewed.
 
-Extraction and masking run in the browser with ordinary image processing, no AI models. Coloring works without an account.
+Extraction and masking run in the browser with ordinary image processing, no AI models. Coloring needs a free account.
 
 ## How it's built
 
