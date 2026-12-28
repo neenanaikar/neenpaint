@@ -34,8 +34,8 @@ neenpaint does that conversion on your device with classical image processing: *
 - **blank page.** a canvas with no line art.
 - **brushes.** marker, crayon, pencil, watercolor, airbrush, eraser, fill and an eyedropper, with adjustable size and opacity. apple pencil pressure sets the stroke width.
 - **saved gallery.** private to your account and synced across devices. saves on the device first, so a lost connection doesn't lose work.
-- **shared gallery.** public, and readable without an account. a picture appears there only when its owner posts it.
-- **profiles.** username, bio, profile picture and everything that person has posted.
+- **shared gallery.** public, and readable without an account. a picture appears there only when its owner posts it. likes need an account, one per person per picture.
+- **profiles.** a picture, a username and everything that person has posted.
 
 ## how it works
 
@@ -73,8 +73,8 @@ both sliders update a preview that tints each region, so you can see a leak befo
 | interface | galleries, profiles, editor, touch and pencil input | plain html, css, js: [`index.html`](index.html), [`js/app.js`](js/app.js) |
 | local storage | keeps pictures and uploaded pages on the device | indexeddb |
 | sync | copies changes to and from the account, keeps both versions on a conflict | [`js/cloud.js`](js/cloud.js) |
-| api | accounts, saved gallery, shared gallery, profiles, reports | one vercel function, [`api/index.js`](api/index.js) |
-| database | users, sessions, picture records, posts | neon postgres, [`schema.sql`](schema.sql) |
+| api | accounts, saved gallery, shared gallery, likes, profiles, reports | one vercel function, [`api/index.js`](api/index.js) |
+| database | users, sessions, picture records, posts, likes | neon postgres, [`schema.sql`](schema.sql) |
 | image files | full-size pictures | private vercel blob store |
 
 ## privacy and limits
@@ -95,7 +95,7 @@ both sliders update a preview that tints each region, so you can see a leak befo
 | --- | --- |
 | upload, extraction, auto-mask, freehand | ✅ live |
 | accounts, saved gallery, sync | ✅ live |
-| shared gallery, reports, profiles | ✅ live |
+| shared gallery, likes, reports, profiles | ✅ live |
 | google login | 🟡 built, not switched on yet |
 | password reset | ❌ not built. accounts don't collect an email |
 | pdf upload | ❌ not built. use a screenshot of the page |

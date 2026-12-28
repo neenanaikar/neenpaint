@@ -66,7 +66,7 @@ async function gallery() {
 }
 // Redraws the lists only, so a sync finishing never closes a picture
 async function cards() {
-  const a = await list(), n = a.length + mine.filter(p => !p.hidden && cloud.sees(p)).length; $('lockP').textContent = 'upload a page, color it and keep it on all your devices. it\'s free.' + (n ? ' the pictures already on this device will be there when you log in.' : ''); $('mineWrap').hidden = !a.length;
+  const a = await list(); $('landNote').textContent = 'the pictures already on this device will be there when you log in.'; $('landNote').hidden = !a.length && !mine.some(p => !p.hidden && cloud.sees(p)); $('mineWrap').hidden = !a.length;
   $('mine').replaceChildren(...a.map(m => kept(m.thumb, m.page ? findPage(m.page)?.name || 'Picture' : 'Blank page', () => open(m), () => drop(m.id), async () => { await open(m); if (proj?.id === m.id) $('save').click(); })));
   $('start').querySelectorAll('.kept').forEach(e => e.remove()); $('start').append(...mine.filter(p => !p.hidden && cloud.sees(p)).map(p => kept(p.thumb, p.name, () => fresh(p.id), () => dropPage(p))));
 }
@@ -197,21 +197,22 @@ for (const n of ['touchstart', 'touchmove']) stage.addEventListener(n, e => e.pr
 // Coloring needs an account; looking at the shared gallery does not
 const locked = () => cloud.on && !cloud.me;
 function account() {
-  $('lock').hidden = !locked(); $('mineAll').hidden = locked();
-  const u = cloud.me; $('nav').hidden = $('acct').hidden = !cloud.on; $('acct').textContent = u ? u.username : 'log in';
+  $('mineAll').hidden = locked();
+  const u = cloud.me; $('nav').hidden = !cloud.on || tab === 'land'; $('acct').hidden = !cloud.on; $('acct').textContent = u ? u.username : 'log in';
   $('saved').hidden = !cloud.on; $('saved').textContent = cloud.state;
   $('where').textContent = u ? 'your pictures and templates are private to your account. only what you post to the shared gallery is public.' : 'pictures and templates save by themselves on this device.';
 }
 const say = (id, s) => { $(id).textContent = s; };
 let joining = false, then = null;
-function signIn(join, after) { joining = join; then = after || null; $('inH').textContent = join ? 'make an account' : 'log in'; $('inGo').textContent = join ? 'make my account' : 'log in'; $('inSwap').textContent = join ? 'i have an account' : 'i am new here'; $('inNote').hidden = !join; $('inPass').autocomplete = join ? 'new-password' : 'current-password'; $('inG').hidden = !cloud.google; if (cloud.google) $('inG').href = cloud.google; say('inErr', ''); if (!$('in').open) $('in').showModal(); }
+function signIn(join, after) { joining = join; then = after || null; $('inH').textContent = join ? 'make an account' : 'log in'; $('inGo').textContent = join ? 'make my account' : 'log in'; $('inSwap').textContent = join ? 'i have an account' : 'i am new here'; $('inNote').hidden = !join; $('inPass').autocomplete = join ? 'new-password' : 'current-password'; $('inG').hidden = !cloud.google; if (cloud.google) $('inG').href = cloud.google; say('inErr', '');
+  if (tab === 'land') return $('landForm').append($('inForm')); $('in').append($('inForm')); if (!$('in').open) $('in').showModal(); }
 $('inSwap').onclick = () => signIn(!joining, then); $('inNo').onclick = () => $('in').close();
-$('inForm').onsubmit = async e => { e.preventDefault(); $('inGo').disabled = true; try { cloud.me = (await cloud.api('POST', joining ? 'join' : 'login', { username: $('inName').value, password: $('inPass').value })).user; $('inPass').value = ''; $('in').close(); if (proj) proj.owner ||= cloud.me.id; account(); await cards(); if (!proj) show('mine'); cloud.sync(); then?.(); } catch (x) { say('inErr', x.message); } finally { $('inGo').disabled = false; } };
+$('inForm').onsubmit = async e => { e.preventDefault(); $('inGo').disabled = true; try { cloud.me = (await cloud.api('POST', joining ? 'join' : 'login', { username: $('inName').value, password: $('inPass').value })).user; $('inPass').value = ''; $('in').close(); if (proj) proj.owner ||= cloud.me.id; if (tab === 'land') show('mine'); account(); await cards(); const next = then; then = null; if (next) { await next(); shared(); } else if (!proj) show('mine'); cloud.sync(); } catch (x) { say('inErr', x.message); } finally { $('inGo').disabled = false; } };
 $('acct').onclick = () => cloud.me ? visit(cloud.me.username) : signIn(false);
-const editMe = () => { $('meName').value = cloud.me.username; $('meBio').value = cloud.me.bio || ''; $('meG').hidden = !cloud.google || cloud.me.google; if (cloud.google) $('meG').href = cloud.google; $('meTip').textContent = cloud.me.google ? 'you can log in with google.' : cloud.google ? 'connect google so a forgotten password can\'t lock you out.' : 'keep your password safe. there is no way to reset it yet.'; say('meErr', ''); $('me').showModal(); };
+const editMe = () => { $('meName').value = cloud.me.username; $('meG').hidden = !cloud.google || cloud.me.google; if (cloud.google) $('meG').href = cloud.google; $('meTip').textContent = cloud.me.google ? 'you can log in with google.' : cloud.google ? 'connect google so a forgotten password can\'t lock you out.' : 'keep your password safe. there is no way to reset it yet.'; say('meErr', ''); $('me').showModal(); };
 $('meNo').onclick = () => $('me').close();
-$('meForm').onsubmit = async e => { e.preventDefault(); try { cloud.me = (await cloud.api('POST', 'profile', { username: $('meName').value, bio: $('meBio').value })).user; who = cloud.me.username; account(); $('me').close(); shared(); } catch (x) { say('meErr', x.message); } };
-const bye = async () => { cloud.me = null; cloud.state = ''; $('me').close(); account(); await gallery(); show('all'); };
+$('meForm').onsubmit = async e => { e.preventDefault(); try { cloud.me = (await cloud.api('POST', 'profile', { username: $('meName').value })).user; who = cloud.me.username; account(); $('me').close(); shared(); } catch (x) { say('meErr', x.message); } };
+const bye = async () => { cloud.me = null; posts = []; $('all').replaceChildren(); $('allNote').textContent = 'loading…'; cloud.state = ''; $('me').close(); account(); await gallery(); show('land'); };
 $('meOut').onclick = async () => { await cloud.sync(); try { await cloud.api('POST', 'logout'); await bye(); } catch (x) { say('meErr', x.message); } };
 $('meDel').onclick = async () => {
   if (!await ask('delete your account?', 'your account, its saved pictures and your shared posts will be gone for good. pictures on this device stay, but you need an account to open them.', 'delete account')) return;
@@ -220,18 +221,32 @@ $('meDel').onclick = async () => {
 
 // ---------- shared gallery ----------
 let tab = 'mine', posts = [], look = null, asked = 0;
-function show(t) { tab = t; $('tabMine').ariaPressed = t === 'mine'; $('tabAll').ariaPressed = t === 'all'; $('myStuff').hidden = t !== 'mine'; $('allWrap').hidden = t !== 'all'; $('whoWrap').hidden = t !== 'who'; if (t !== 'mine') shared(); }
-$('lockJoin').onclick = () => signIn(true); $('lockIn').onclick = () => signIn(false); $('tabMine').onclick = () => show('mine'); $('tabAll').onclick = () => show('all');
+function show(t) {
+  if (t === 'mine' && locked()) t = 'land'; // no account yet: the landing page is where you make one
+  tab = t; const land = t === 'land'; $('gallery').classList.toggle('landing', land); $('land').hidden = !land; $('nav').hidden = land || !cloud.on; if (land) signIn(true);
+  for (const [k, btn, box] of [['mine', 'tabMine', 'myStuff'], ['all', 'tabAll', 'allWrap'], ['about', 'tabAbout', 'aboutWrap'], ['who', '', 'whoWrap']]) { if (btn) $(btn).ariaPressed = t === k; $(box).hidden = t !== k; }
+  $('gallery').scrollTop = 0; if (t === 'all' || t === 'who') shared();
+}
+$('toAll').onclick = () => show('all'); $('toAbout').onclick = $('tabAbout').onclick = () => show('about'); $('tabMine').onclick = () => show('mine'); $('tabAll').onclick = () => show('all');
 const by = (name, more = '') => { const b = document.createElement('button'); b.className = 'by'; b.textContent = 'by ' + name + more; b.onclick = () => visit(name); return b; };
-const post = (p, review) => { const li = document.createElement('li'); li.innerHTML = '<button class="card"><img alt=""><span></span></button>'; li.querySelector('img').src = p.thumb; li.querySelector('span').textContent = p.title; if (tab !== 'who') li.append(by(p.by, review ? ` · reported ${p.reports}x` : '')); li.children[0].onclick = () => see(p, review); return li; };
+// A picture can show two hearts at once, on its card and in the big view, so both are repainted
+const paintHeart = (b, p) => { b.ariaPressed = !!p.liked; b.ariaLabel = `${p.liked ? 'unlike' : 'like'} ${p.title}, ${p.likes} likes`; b.lastChild.textContent = p.likes; };
+const heart = p => { const b = document.createElement('button'); b.className = 'like'; b.dataset.like = p.id; b.innerHTML = '<svg viewBox="-2 -2 30 28" aria-hidden="true"><path d="M13 23C-6 10 3-3 13 6C23-3 32 10 13 23Z"/></svg><span></span>'; paintHeart(b, p); b.onclick = () => like(p, !p.liked); return b; };
+async function like(p, on) {
+  if (!cloud.me) return signIn(true, () => like(p, true)); if (p.busy) return; p.busy = true;
+  const was = { liked: p.liked, likes: p.likes }, paint = () => document.querySelectorAll(`[data-like="${p.id}"]`).forEach(b => paintHeart(b, p));
+  Object.assign(p, { liked: on, likes: Math.max(0, p.likes + (on === !!p.liked ? 0 : on ? 1 : -1)) }); paint();
+  try { Object.assign(p, await cloud.api('POST', 'like', { id: p.id, on })); } catch (x) { Object.assign(p, was); oops(x.message); } p.busy = false; paint();
+}
+const post = (p, review) => { const li = document.createElement('li'); li.innerHTML = '<button class="card"><img alt=""><span></span></button>'; li.querySelector('img').src = p.thumb; li.querySelector('span').textContent = p.title; const foot = document.createElement('div'); foot.className = 'foot'; foot.append(tab === 'who' ? document.createElement('i') : by(p.by, review ? ` · reported ${p.reports}x` : '')); if (!review) foot.append(heart(p)); li.append(foot); li.children[0].onclick = () => see(p, review); return li; };
 // ---------- profiles ----------
 let who = '', theirs = [];
-function visit(name) { who = name; theirs = []; $('view').close(); $('whoAll').replaceChildren(); $('whoMore').hidden = $('whoEdit').hidden = true; $('whoPic').src = 'art/icon-180.png'; $('whoName').textContent = name; $('whoBio').textContent = ''; $('whoInfo').textContent = 'loading…'; show('who'); $('gallery').scrollTop = 0; }
+function visit(name) { who = name; theirs = []; $('view').close(); $('whoAll').replaceChildren(); $('whoMore').hidden = $('whoEdit').hidden = true; $('whoPic').src = 'art/icon-180.png'; $('whoName').textContent = name; $('whoInfo').textContent = 'loading…'; show('who'); $('gallery').scrollTop = 0; }
 async function person(more) {
   const n = ++asked; try {
     const j = await cloud.api('GET', 'person?name=' + encodeURIComponent(who) + (more ? '&before=' + theirs.at(-1).at : '')); if (n !== asked) return; const p = j.person, own = cloud.me?.username === p.username; theirs = more ? [...theirs, ...j.posts] : j.posts;
-    $('whoPic').src = p.face || 'art/icon-180.png'; $('whoName').textContent = p.username; $('whoBio').textContent = p.bio || (own ? 'no bio yet.' : ''); $('whoEdit').hidden = !own;
-    $('whoInfo').textContent = `${p.count} shared ${p.count === 1 ? 'picture' : 'pictures'} · joined ${new Date(p.since).toLocaleDateString('en', { month: 'long', year: 'numeric' })}`; $('whoAll').replaceChildren(...theirs.map(x => post(x))); $('whoMore').hidden = !j.more;
+    $('whoPic').src = p.face || 'art/icon-180.png'; $('whoName').textContent = p.username; $('whoEdit').hidden = !own;
+    $('whoInfo').textContent = theirs.length ? '' : 'no shared pictures yet.'; $('whoAll').replaceChildren(...theirs.map(x => post(x))); $('whoMore').hidden = !j.more;
   } catch (x) { if (n === asked) $('whoInfo').textContent = x.message; }
 }
 $('whoMore').onclick = () => person(true); $('whoEdit').onclick = () => editMe();
@@ -244,7 +259,7 @@ async function shared(more) {
   } catch (x) { if (n === asked) $('allNote').textContent = 'the shared gallery couldn\'t load: ' + x.message; }
 }
 $('more').onclick = () => shared(true);
-function see(p, review) { const own = cloud.me?.username === p.by; look = p; $('viewImg').src = p.thumb; const i = new Image(); i.onload = () => { if (look === p) $('viewImg').src = i.src; }; i.src = 'api/picture?id=' + p.id; $('viewImg').alt = p.title; $('viewT').textContent = p.title; $('viewBy').textContent = 'by ' + p.by; $('viewBy').onclick = () => visit(p.by); $('viewFace').hidden = !own || !!review; $('viewRep').hidden = own || !!review; $('viewKeep').hidden = !review; $('viewDel').hidden = !own && !cloud.me?.admin; for (const [k, s] of [['viewRep', 'report'], ['viewDel', 'delete']]) { $(k).textContent = s; delete $(k).dataset.sure; } $('view').showModal(); }
+function see(p, review) { const own = cloud.me?.username === p.by; look = p; $('viewImg').src = p.thumb; const i = new Image(); i.onload = () => { if (look === p) $('viewImg').src = i.src; }; i.src = 'api/picture?id=' + p.id; $('viewImg').alt = p.title; $('viewT').textContent = p.title; $('viewLike').replaceChildren(...(review ? [] : [heart(p)])); $('viewBy').textContent = 'by ' + p.by; $('viewBy').onclick = () => visit(p.by); $('viewFace').hidden = !own || !!review; $('viewRep').hidden = own || !!review; $('viewKeep').hidden = !review; $('viewDel').hidden = !own && !cloud.me?.admin; for (const [k, s] of [['viewRep', 'report'], ['viewDel', 'delete']]) { $(k).textContent = s; delete $(k).dataset.sure; } $('view').showModal(); }
 const twice = (id, ask, go) => { $(id).onclick = async () => { const b = $(id); if (!b.dataset.sure && ask) { b.dataset.sure = 1; b.textContent = ask; return; } try { if (await go() === false) return; $('view').close(); shared(); } catch (x) { oops(x.message); } }; };
 twice('viewRep', 'report this picture?', async () => { await cloud.api('POST', 'report', { id: look.id }); }); twice('viewDel', '', async () => { if (!await ask('delete this post?', 'it will be removed from the shared gallery for good.', 'delete')) return false; await cloud.api('DELETE', 'share?id=' + look.id); }); twice('viewKeep', '', () => cloud.api('POST', 'keep', { id: look.id })); twice('viewFace', '', async () => { await cloud.api('POST', 'face', { id: look.id }); }); $('viewNo').onclick = () => $('view').close();
 const painted = () => { const c = mk(64, 64), x = c.getContext('2d'); x.drawImage(E.base, 0, 0, 64, 64); return x.getImageData(0, 0, 64, 64).data.some((v, i) => i % 4 === 3 && v > 8); };
@@ -258,7 +273,7 @@ async function share() {
 $('shareGo').onclick = share;
 
 ui(); (async () => {
-  try { mine = await tx('readonly', (m, a, g) => g.getAll()); } catch {} await cloud.init(); account(); await gallery(); if (locked()) show('all'); cloud.sync();
+  try { mine = await tx('readonly', (m, a, g) => g.getAll()); } catch {} await cloud.init(); account(); await gallery(); show('mine'); cloud.sync();
   const back = new URLSearchParams(location.search).get('signin'); if (back) { history.replaceState(null, '', location.pathname); if (back !== 'linked') oops(back === 'used' ? 'that google account already has its own neenpaint account.' : 'google login failed. try again.'); }
 })();
 }
