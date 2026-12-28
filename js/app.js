@@ -274,7 +274,7 @@ async function person(more) {
 $('whoMore').onclick = () => person(true); $('whoEdit').onclick = () => editMe();
 // The link opens the profile in the app and shows the moving preview in messages
 $('whoShare').onclick = async () => {
-  const text = "come color with me on neenpaint. upload any coloring page, it's free.", url = new URL('./?u=' + cloud.me.username, location.href).href, b = $('whoShare');
+  const text = `${cloud.me.username} is on neenpaint, a free coloring app with no ads. upload any coloring page and color it in your browser.`, url = new URL('./?u=' + cloud.me.username, location.href).href, b = $('whoShare');
   if (navigator.share) { try { await navigator.share({ text, url }); return; } catch (e) { if (e.name === 'AbortError') return; } }
   try { await navigator.clipboard.writeText(text + ' ' + url); b.textContent = 'link copied'; setTimeout(() => { b.textContent = 'share profile'; }, 2000); } catch { oops(url, 'your link'); }
 }; $('whoUp').onclick = () => $('picFile').click();
