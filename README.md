@@ -24,7 +24,7 @@ most coloring apps put the good pages behind a paywall. neenpaint lets you bring
 
 i find painting relaxing, but in most coloring apps the good templates cost money. there are plenty of coloring pages online already. what's missing is a way to make one of those images behave like a page in a coloring app, where your color stays inside the shape you're filling.
 
-neenpaint does that conversion on your device with classical image processing: **line art extraction**, then **region segmentation**, then a **per-stroke mask**. no ai model, and nothing to pay for.
+neenpaint does that conversion on your device with classical image processing: **line art extraction**, then **region segmentation**, then a **per-stroke mask**.
 
 ## what it does
 
