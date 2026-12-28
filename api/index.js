@@ -61,7 +61,7 @@ const routes = {
   },
   'POST logout': async ({ req }) => { const t = cookie(req, 'neenpaint'); if (t) await sql`delete from sessions where hash = ${sha(t)}`; return json({}, 200, { 'set-cookie': setCookie(req, 'neenpaint', '', 0) }); },
   'POST profile+': async ({ req, me }) => { const name = okName((await data(req)).username); try { await sql`update users set username = ${name} where id = ${me.id}`; } catch (e) { taken(e); } return json({ user: { ...show(me), username: name } }); },
-  'POST face+': async ({ req, me }) => { const [u] = await sql`update users set face = p.id from posts p where users.id = ${me.id} and p.id = ${okId((await data(req)).id)} and p.user_id = ${me.id} returning users.id`; if (!u) no(404, 'not found'); return json({}); },
+  'POST face+': async ({ req, me }) => { const pic = okThumb((await data(req)).pic); await limit('face:' + me.id, 30, 1440); await sql`update users set pic = ${pic} where id = ${me.id}`; return json({}); }, // a small square jpeg made in the browser
   'POST leave+': async ({ req, me }) => { // delete the account and everything in it
     if (String((await data(req)).username) !== me.username) no(400, 'type your username to confirm');
     const keys = [...await sql`select key from files where user_id = ${me.id}`, ...await sql`select key from posts where user_id = ${me.id}`].map(r => r.key);
@@ -121,8 +121,7 @@ const routes = {
     return json({ posts: rows.slice(0, PER_PAGE), more: rows.length > PER_PAGE });
   },
   'GET person': async ({ q, me }) => { // a public profile: only what they posted
-    const before = Number(q.get('before')) || 9e12, [u] = await sql`select u.id, u.username,
-      coalesce((select thumb from posts where id = u.face and not hidden), (select thumb from posts where user_id = u.id and not hidden order by created desc limit 1)) as face from users u where u.username = ${String(q.get('name') ?? '').toLowerCase().slice(0, 40)}`;
+    const before = Number(q.get('before')) || 9e12, [u] = await sql`select u.id, u.username, u.pic as face from users u where u.username = ${String(q.get('name') ?? '').toLowerCase().slice(0, 40)}`;
     if (!u) no(404, 'nobody has that username'); const { id, ...person } = u;
     const rows = await sql`select p.id, p.title, p.thumb, ${u.username} as by, (extract(epoch from p.created) * 1000)::float8 as at, (select count(*)::int from likes where post_id = p.id) as likes, exists(select 1 from likes where post_id = p.id and user_id = ${me?.id ?? ''}) as liked from posts p where p.user_id = ${id} and not p.hidden and p.created < to_timestamp(${before / 1000}) order by p.created desc limit ${PER_PAGE + 1}`;
     return json({ person, posts: rows.slice(0, PER_PAGE), more: rows.length > PER_PAGE });

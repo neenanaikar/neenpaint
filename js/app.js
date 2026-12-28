@@ -241,15 +241,21 @@ async function like(p, on) {
 const post = (p, review) => { const li = document.createElement('li'); li.innerHTML = '<button class="card"><img alt=""><span></span></button>'; li.querySelector('img').src = p.thumb; li.querySelector('span').textContent = p.title; const foot = document.createElement('div'); foot.className = 'foot'; foot.append(tab === 'who' ? document.createElement('i') : by(p.by, review ? ` · reported ${p.reports}x` : '')); if (!review) foot.append(heart(p)); li.append(foot); li.children[0].onclick = () => see(p, review); return li; };
 // ---------- profiles ----------
 let who = '', theirs = [];
-function visit(name) { who = name; theirs = []; $('view').close(); $('whoAll').replaceChildren(); $('whoMore').hidden = $('whoEdit').hidden = true; $('whoPic').src = 'art/icon-180.png'; $('whoName').textContent = name; $('whoInfo').textContent = 'loading…'; show('who'); $('gallery').scrollTop = 0; }
+function visit(name) { who = name; theirs = []; $('view').close(); $('whoAll').replaceChildren(); $('whoMore').hidden = $('whoMine').hidden = true; $('whoPic').src = 'art/icon-180.png'; $('whoName').textContent = name; $('whoInfo').textContent = 'loading…'; show('who'); $('gallery').scrollTop = 0; }
 async function person(more) {
   const n = ++asked; try {
     const j = await cloud.api('GET', 'person?name=' + encodeURIComponent(who) + (more ? '&before=' + theirs.at(-1).at : '')); if (n !== asked) return; const p = j.person, own = cloud.me?.username === p.username; theirs = more ? [...theirs, ...j.posts] : j.posts;
-    $('whoPic').src = p.face || 'art/icon-180.png'; $('whoName').textContent = p.username; $('whoEdit').hidden = !own;
+    $('whoPic').src = p.face || 'art/icon-180.png'; $('whoName').textContent = p.username; $('whoMine').hidden = !own;
     $('whoInfo').textContent = theirs.length ? '' : 'no shared pictures yet.'; $('whoAll').replaceChildren(...theirs.map(x => post(x))); $('whoMore').hidden = !j.more;
   } catch (x) { if (n === asked) $('whoInfo').textContent = x.message; }
 }
-$('whoMore').onclick = () => person(true); $('whoEdit').onclick = () => editMe();
+$('whoMore').onclick = () => person(true); $('whoEdit').onclick = () => editMe(); $('whoUp').onclick = () => $('picFile').click();
+// Any photo: the middle square is cut out and shrunk here, which also drops hidden details like where it was taken
+$('picFile').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return; let i; try { i = await picture(f); if (!i.naturalWidth) throw 0; } catch { return oops("that file isn't a picture this browser can open."); }
+  const c = mk(264, 264), x = c.getContext('2d'), n = Math.min(i.naturalWidth, i.naturalHeight); x.fillStyle = '#fff'; x.fillRect(0, 0, 264, 264); x.imageSmoothingQuality = 'high'; x.drawImage(i, (i.naturalWidth - n) / 2, (i.naturalHeight - n) / 2, n, n, 0, 0, 264, 264);
+  $('whoUp').disabled = true; try { await cloud.api('POST', 'face', { pic: c.toDataURL('image/jpeg', .85) }); await shared(); } catch (x) { oops(x.message); } finally { $('whoUp').disabled = false; }
+};
 async function shared(more) {
   if (cloud.on && tab === 'who') return person();
   if (!cloud.on || tab !== 'all') return; const n = ++asked;
@@ -259,9 +265,9 @@ async function shared(more) {
   } catch (x) { if (n === asked) $('allNote').textContent = 'the shared gallery couldn\'t load: ' + x.message; }
 }
 $('more').onclick = () => shared(true);
-function see(p, review) { const own = cloud.me?.username === p.by; look = p; $('viewImg').src = p.thumb; const i = new Image(); i.onload = () => { if (look === p) $('viewImg').src = i.src; }; i.src = 'api/picture?id=' + p.id; $('viewImg').alt = p.title; $('viewT').textContent = p.title; $('viewLike').replaceChildren(...(review ? [] : [heart(p)])); $('viewBy').textContent = 'by ' + p.by; $('viewBy').onclick = () => visit(p.by); $('viewFace').hidden = !own || !!review; $('viewRep').hidden = own || !!review; $('viewKeep').hidden = !review; $('viewDel').hidden = !own && !cloud.me?.admin; for (const [k, s] of [['viewRep', 'report'], ['viewDel', 'delete']]) { $(k).textContent = s; delete $(k).dataset.sure; } $('view').showModal(); }
+function see(p, review) { const own = cloud.me?.username === p.by; look = p; $('viewImg').src = p.thumb; const i = new Image(); i.onload = () => { if (look === p) $('viewImg').src = i.src; }; i.src = 'api/picture?id=' + p.id; $('viewImg').alt = p.title; $('viewT').textContent = p.title; $('viewLike').replaceChildren(...(review ? [] : [heart(p)])); $('viewBy').textContent = 'by ' + p.by; $('viewBy').onclick = () => visit(p.by); $('viewRep').hidden = own || !!review; $('viewKeep').hidden = !review; $('viewDel').hidden = !own && !cloud.me?.admin; for (const [k, s] of [['viewRep', 'report'], ['viewDel', 'delete']]) { $(k).textContent = s; delete $(k).dataset.sure; } $('view').showModal(); }
 const twice = (id, ask, go) => { $(id).onclick = async () => { const b = $(id); if (!b.dataset.sure && ask) { b.dataset.sure = 1; b.textContent = ask; return; } try { if (await go() === false) return; $('view').close(); shared(); } catch (x) { oops(x.message); } }; };
-twice('viewRep', 'report this picture?', async () => { await cloud.api('POST', 'report', { id: look.id }); }); twice('viewDel', '', async () => { if (!await ask('delete this post?', 'it will be removed from the shared gallery for good.', 'delete')) return false; await cloud.api('DELETE', 'share?id=' + look.id); }); twice('viewKeep', '', () => cloud.api('POST', 'keep', { id: look.id })); twice('viewFace', '', async () => { await cloud.api('POST', 'face', { id: look.id }); }); $('viewNo').onclick = () => $('view').close();
+twice('viewRep', 'report this picture?', async () => { await cloud.api('POST', 'report', { id: look.id }); }); twice('viewDel', '', async () => { if (!await ask('delete this post?', 'it will be removed from the shared gallery for good.', 'delete')) return false; await cloud.api('DELETE', 'share?id=' + look.id); }); twice('viewKeep', '', () => cloud.api('POST', 'keep', { id: look.id })); $('viewNo').onclick = () => $('view').close();
 const painted = () => { const c = mk(64, 64), x = c.getContext('2d'); x.drawImage(E.base, 0, 0, 64, 64); return x.getImageData(0, 0, 64, 64).data.some((v, i) => i % 4 === 3 && v > 8); };
 async function share() {
   if (!cloud.me) return signIn(false, share); if (!painted()) return oops('there\'s no color on this page yet.', 'color it first');

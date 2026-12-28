@@ -41,8 +41,8 @@ create table if not exists posts (
 create index if not exists posts_new on posts (created desc) where not hidden;
 create table if not exists hits (key text not null, at timestamptz not null default now());
 create index if not exists hits_key on hits (key, at);
--- Profiles: which of their posts is the profile picture
-alter table users add column if not exists face text references posts on delete set null;
+-- Profile picture: a small square jpeg as a data url
+alter table users add column if not exists pic text;
 create table if not exists likes (
   post_id text not null references posts on delete cascade,
   user_id text not null references users on delete cascade,
