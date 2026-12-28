@@ -142,7 +142,7 @@ export async function handle(req) {
     const u = new URL(req.url), name = u.searchParams.get('p') || u.pathname.split('/').pop(), k = req.method + ' ' + name, find = s => Object.hasOwn(routes, s) && routes[s], fn = find(k) || find(k + '+') || find(k + '!');
     if (!fn) no(404, 'not found');
     if (req.method !== 'GET' && req.headers.get('x-neenpaint') !== '1') no(403, 'not allowed'); // other sites can't send this header
-    const me = await whoami(req); if (find(k) !== fn && !me) no(401, 'sign in first'); if (find(k + '!') === fn && !me.admin) no(403, 'not allowed');
+    const me = await whoami(req); if (find(k) !== fn && !me) no(401, 'log in first'); if (find(k + '!') === fn && !me.admin) no(403, 'not allowed');
     return await fn({ req, me, q: u.searchParams });
   } catch (e) { if (e instanceof Oops) return json({ error: e.message }, e.status); console.error(e); return json({ error: 'something went wrong. try again' }, 500); }
 }

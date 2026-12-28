@@ -1,4 +1,4 @@
-// Accounts and syncing. Pictures always save on this device first; signed in, they are copied to the account too.
+// Accounts and syncing. Pictures always save on this device first; logged in, they are copied to the account too.
 // Records on this device carry `owner` (whose account) and `synced` (the version the account has).
 const newId = k => k + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 class Cloud {
