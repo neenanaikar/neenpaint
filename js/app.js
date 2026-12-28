@@ -310,7 +310,7 @@ $('whoMore').onclick = () => person(true); $('whoEdit').onclick = () => editMe()
 // The link opens the profile in the app and shows the moving preview in messages
 $('whoShare').onclick = async () => {
   const url = new URL('./?u=' + cloud.me.username + (cloud.me.invite ? '&i=' + cloud.me.invite : ''), location.href).href, b = $('whoShare');
-  const text = `${cloud.me.username} invites you to join neenpaint! it's an actually free coloring app with no ads. turn any line drawing into a coloring page and color it in your browser. ${url}`; // one text, link last: some apps drop the message when the link is separate
+  const text = `${cloud.me.username} invites you to join neenpaint! it's a free coloring app with no ads. turn any line drawing into a coloring page and color it in your browser. ${url}`; // one text, link last: some apps drop the message when the link is separate
   if (navigator.share) { try { await navigator.share({ text }); return; } catch (e) { if (e.name === 'AbortError') return; } }
   try { await navigator.clipboard.writeText(text); b.textContent = 'link copied'; setTimeout(() => { b.textContent = 'share profile'; }, 2000); } catch { oops(url, 'your link'); }
 }; $('whoUp').onclick = () => $('picFile').click();
