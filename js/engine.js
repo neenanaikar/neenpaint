@@ -123,10 +123,12 @@ class Engine {
   begin(x, y, pr, o) { // o: {tool, color, size, alpha, guard}
     const t = TOOLS[o.tool], s = this.cur = { ...o, t, x, y, mx: x, my: y, box: null, left: 0, w: o.size * pr };
     if (o.guard && this.reg) { this.useMask(this.regionAt(x, y)); s.masked = true; }
+    // Full-strength, unmasked strokes can go straight onto the painting, which is much less work than layering.
+    s.direct = !s.masked && s.alpha === 1 && t.op !== 'multiply'; s.ctx = s.direct ? this.P : this.S; if (s.direct && t.op) this.P.globalCompositeOperation = t.op;
     const color = o.tool === 'eraser' ? '#000' : o.color;
     s.style = t.grain ? this.grain(t.grain, color) : color;
     if (t.stamp) { const c = mk(128, 128), k = c.getContext('2d'), g = k.createRadialGradient(64, 64, 0, 64, 64, 64); g.addColorStop(0, color + '38'); g.addColorStop(.5, color + '18'); g.addColorStop(1, color + '00'); k.fillStyle = g; k.fillRect(0, 0, 128, 128); s.tip = c; }
-    const S = this.S; S.lineCap = S.lineJoin = 'round'; S.strokeStyle = S.fillStyle = s.style;
+    const S = s.ctx; S.lineCap = S.lineJoin = 'round'; S.strokeStyle = S.fillStyle = s.style;
     if (t.stamp) S.drawImage(s.tip, x - s.w / 2, y - s.w / 2, s.w, s.w); else { S.beginPath(); S.arc(x, y, s.w / 2, 0, 7); S.fill(); }
     this.show(x, y, x, y, s.w);
   }
@@ -135,7 +137,7 @@ class Engine {
     s.w += (s.size * pr - s.w) * .4; this.seg((s.x + x) / 2, (s.y + y) / 2); s.x = x; s.y = y;
   }
   seg(ex, ey) {
-    const s = this.cur, S = this.S;
+    const s = this.cur, S = s.ctx;
     if (s.t.stamp) {
       const len = Math.hypot(s.x - s.mx, s.y - s.my) + Math.hypot(ex - s.x, ey - s.y), step = Math.max(1.5, s.w * .1); let at = step - s.left;
       for (; at <= len; at += step) { const k = at / len, j = 1 - k, px = j * j * s.mx + 2 * j * k * s.x + k * k * ex, py = j * j * s.my + 2 * j * k * s.y + k * k * ey; S.drawImage(s.tip, px - s.w / 2, py - s.w / 2, s.w, s.w); }
@@ -143,23 +145,27 @@ class Engine {
     } else { S.lineWidth = s.w; S.beginPath(); S.moveTo(s.mx, s.my); S.quadraticCurveTo(s.x, s.y, ex, ey); S.stroke(); }
     this.show(Math.min(s.mx, s.x, ex), Math.min(s.my, s.y, ey), Math.max(s.mx, s.x, ex), Math.max(s.my, s.y, ey), s.w); s.mx = ex; s.my = ey;
   }
-  // Trim the changed rectangle to the shape, then lay it over the saved painting.
+  // Note what changed. A phone can send several points per screen refresh, so the page is redrawn once per refresh.
   show(x0, y0, x1, y1, w) {
     const m = w / 2 + 3, s = this.cur; x0 = Math.max(0, Math.floor(x0 - m)); y0 = Math.max(0, Math.floor(y0 - m)); x1 = Math.min(W, Math.ceil(x1 + m)); y1 = Math.min(H, Math.ceil(y1 + m));
-    const w2 = x1 - x0, h2 = y1 - y0; if (w2 <= 0 || h2 <= 0) return;
+    if (x1 <= x0 || y1 <= y0) return; const add = b => b ? [Math.min(b[0], x0), Math.min(b[1], y0), Math.max(b[2], x1), Math.max(b[3], y1)] : [x0, y0, x1, y1];
+    s.box = add(s.box); if (s.direct) return; s.dirty = add(s.dirty); this.frame ||= requestAnimationFrame(() => { this.frame = 0; this.flush(); });
+  }
+  // Trim the changed rectangle to the shape, then lay it over the saved painting.
+  flush() {
+    const s = this.cur; if (!s || !s.dirty) return; const [x0, y0, x1, y1] = s.dirty, w2 = x1 - x0, h2 = y1 - y0; s.dirty = null;
     if (s.masked) { const S = this.S; S.save(); S.beginPath(); S.rect(x0, y0, w2, h2); S.clip(); S.globalCompositeOperation = 'destination-in'; S.drawImage(this.mask, 0, 0); S.restore(); }
     const P = this.P; P.clearRect(x0, y0, w2, h2); P.drawImage(this.base, x0, y0, w2, h2, x0, y0, w2, h2);
     P.save(); P.globalAlpha = s.alpha; P.globalCompositeOperation = s.t.op || 'source-over';
     // destination-out and multiply only touch the rectangle they are drawn on.
     P.drawImage(this.stroke, x0, y0, w2, h2, x0, y0, w2, h2); P.restore();
-    const b = s.box; s.box = b ? [Math.min(b[0], x0), Math.min(b[1], y0), Math.max(b[2], x1), Math.max(b[3], y1)] : [x0, y0, x1, y1];
   }
   end() {
     const s = this.cur; if (!s) return; if (s.x !== s.mx || s.y !== s.my) this.seg(s.x, s.y);
-    this.cur = null; if (s.box) this.commit(s.box);
+    this.flush(); this.P.globalCompositeOperation = 'source-over'; this.cur = null; if (s.box) this.commit(s.box);
   }
   cancel() {
-    const s = this.cur; this.cur = null; if (!s || !s.box) return; const [x, y, X, Y] = s.box, w = X - x, h = Y - y;
+    const s = this.cur; this.cur = null; this.P.globalCompositeOperation = 'source-over'; if (!s || !s.box) return; const [x, y, X, Y] = s.box, w = X - x, h = Y - y;
     this.S.clearRect(x, y, w, h); this.P.clearRect(x, y, w, h); this.P.drawImage(this.base, x, y, w, h, x, y, w, h);
   }
   commit([x, y, X, Y]) {

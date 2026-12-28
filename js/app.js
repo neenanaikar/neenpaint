@@ -20,7 +20,9 @@ async function save() {
   try { await tx('readwrite', (m, a) => { m.put({ ...meta, synced: p.synced }); a.put(buf, meta.id); }); mem.meta.delete(meta.id); mem.art.delete(meta.id); }
   catch { mem.meta.set(meta.id, meta); mem.art.set(meta.id, buf); oops("This browser isn't keeping pictures. Use Save picture before you close."); }
 }
-const changed = () => { dirty = true; clearTimeout(timer); timer = setTimeout(save, 1200); buttons(); };
+const changed = () => { dirty = true; buttons(); later(); };
+// Saving a full page is heavy, so it waits for a pause and never runs in the middle of a stroke.
+const later = () => { clearTimeout(timer); timer = setTimeout(() => act ? later() : save(), 2000); };
 document.addEventListener('visibilitychange', async () => { if (document.hidden) await save(); cloud.sync(); }); addEventListener('pagehide', save);
 
 // ---------- the account's copy ----------
