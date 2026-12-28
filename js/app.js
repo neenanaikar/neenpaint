@@ -49,9 +49,10 @@ async function sheetOf(p) { if (!p) return null; if (p.draw) return drawPage(p, 
 const card = (img, name, attr) => `<li><button class="card" ${attr}>${img}<span>${name}</span></button></li>`;
 $('start').innerHTML = card('<i class="blank"><svg viewBox="0 0 400 300"><path d="M200 200V80M145 130L200 75L255 130M90 190V235H310V190"/></svg></i>', 'Upload a coloring page', 'id="upload"') + card('<i class="blank"><svg viewBox="0 0 400 300"><path d="M70 190C110 60 160 80 150 150S200 250 240 150S310 70 330 130"/></svg></i>', 'Blank page', 'data-new=""');
 // A saved card with a two-tap delete
-function kept(thumb, name, go, remove) {
+function kept(thumb, name, go, remove, share) {
   const li = document.createElement('li'); li.className = 'kept'; li.innerHTML = '<button class="card"><img alt=""><span></span></button><button class="del">Delete</button>'; li.querySelector('img').src = thumb; li.querySelector('span').textContent = name; li.children[0].onclick = go;
-  const d = li.children[1]; d.ariaLabel = 'Delete ' + name; d.onclick = async () => { if (d.dataset.sure) { await remove(); gallery(); } else { d.dataset.sure = 1; d.textContent = 'Really delete?'; setTimeout(() => { delete d.dataset.sure; d.textContent = 'Delete'; }, 3000); } }; return li;
+  const d = li.children[1]; d.ariaLabel = 'Delete ' + name; d.onclick = async () => { if (d.dataset.sure) { await remove(); gallery(); } else { d.dataset.sure = 1; d.textContent = 'Really delete?'; setTimeout(() => { delete d.dataset.sure; d.textContent = 'Delete'; }, 3000); } };
+  if (share) { const s = document.createElement('button'); s.className = 'del'; s.textContent = 'Share'; s.ariaLabel = 'Share ' + name; s.onclick = share; li.append(s); } return li;
 }
 const fresh = page => open({ id: newId('p'), page, guard: true, owner: cloud.me?.id }, true);
 // Pictures already colored from an upload still need its lines, so it is only hidden then.
@@ -62,7 +63,7 @@ async function gallery() {
 // Redraws the lists only, so a sync finishing never closes a picture
 async function cards() {
   const a = await list(); $('mineWrap').hidden = !a.length;
-  $('mine').replaceChildren(...a.map(m => kept(m.thumb, m.page ? findPage(m.page)?.name || 'Picture' : 'Blank page', () => open(m), () => drop(m.id))));
+  $('mine').replaceChildren(...a.map(m => kept(m.thumb, m.page ? findPage(m.page)?.name || 'Picture' : 'Blank page', () => open(m), () => drop(m.id), async () => { await open(m); if (proj?.id === m.id) $('save').click(); })));
   $('start').querySelectorAll('.kept').forEach(e => e.remove()); $('start').append(...mine.filter(p => !p.hidden && cloud.sees(p)).map(p => kept(p.thumb, p.name, () => fresh(p.id), () => dropPage(p))));
 }
 $('gallery').addEventListener('click', e => { const b = e.target.closest('[data-new]'); if (b) fresh(b.dataset.new); });
