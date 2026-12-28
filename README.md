@@ -1,6 +1,8 @@
 # neenapaint
 
-A cute unicorn coloring book for iPad. No accounts, no AI and no server: it is a static site, and everything runs in the browser.
+I find painting relaxing, but I don't like coloring apps where most of the templates are behind a paywall. In neenapaint every page is free, and any coloring page you find online can be uploaded and turned into an interactive, app-style one, with stay in the lines.
+
+It's a cute unicorn coloring book made for iPad. No accounts, no AI and no server: it is a static site, and everything runs in the browser.
 
 - **Stay in the lines**, **no guardrail**, or a **blank page**
 - **Upload a coloring page**: `detectLines` and `findRegions` in `js/engine.js` clean up the picture and find its shapes
