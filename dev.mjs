@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { Readable } from 'node:stream';
 import { join, normalize, extname } from 'node:path';
 import { handle } from './api/index.js';
-const port = process.env.PORT || 8741, types = { '.html': 'text/html', '.js': 'text/javascript', '.png': 'image/png' };
+const port = process.env.PORT || 8741, types = { '.html': 'text/html', '.js': 'text/javascript', '.png': 'image/png', '.svg': 'image/svg+xml' };
 createServer(async (q, s) => {
   const u = new URL(q.url, `http://localhost:${port}`);
   if (u.pathname.startsWith('/api/')) {
