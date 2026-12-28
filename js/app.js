@@ -25,18 +25,13 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) save(
 
 // ---------- pages ----------
 let mine = []; // pages the person uploaded
-const VINTAGE = [['dolphin', 'Leaping dolphin'], ['turtle', 'Green turtle'], ['octopus', 'Octopus study'], ['seal', 'Swimming seal'], ['bluewhale', 'Blue whale'], ['shell', 'Turreted shell'], ['squid', 'Squid']].map(([f, name]) => ({ id: 'psf-' + f, name, src: `art/${f}.png`, gap: 3 }));
-const findPage = id => PAGES.find(p => p.id === id) || VINTAGE.find(p => p.id === id) || mine.find(p => p.id === id);
+const findPage = id => PAGES.find(p => p.id === id) || mine.find(p => p.id === id);
 const picture = async blob => { const url = URL.createObjectURL(blob), img = new Image(); try { img.src = url; await img.decode(); return img; } finally { setTimeout(() => URL.revokeObjectURL(url), 5000); } };
-async function sheetOf(p) { if (!p) return null; if (p.draw) return drawPage(p, 2048, 1536); const i = await picture(p.src ? await (await fetch(p.src)).blob() : new Blob([p.buf], { type: 'image/png' })), c = mk(i.naturalWidth, i.naturalHeight); c.getContext('2d', { willReadFrequently: true }).drawImage(i, 0, 0); return c; }
+async function sheetOf(p) { if (!p) return null; if (p.draw) return drawPage(p, 2048, 1536); const i = await picture(new Blob([p.buf], { type: 'image/png' })), c = mk(i.naturalWidth, i.naturalHeight); c.getContext('2d', { willReadFrequently: true }).drawImage(i, 0, 0); return c; }
 
 // ---------- gallery ----------
 const card = (img, name, attr) => `<li><button class="card" ${attr}>${img}<span>${name}</span></button></li>`;
-const drawn = p => card(`<canvas data-t="${p.id}"></canvas>`, p.name, `data-new="${p.id}"`);
-$('start').innerHTML = card('<i class="blank"><svg viewBox="0 0 400 300"><path d="M70 190C110 60 160 80 150 150S200 250 240 150S310 70 330 130"/></svg></i>', 'Blank page', 'data-new=""') + card('<i class="blank"><svg viewBox="0 0 400 300"><path d="M200 200V80M145 130L200 75L255 130M90 190V235H310V190"/></svg></i>', 'Upload a coloring page', 'id="upload"');
-$('ocean').innerHTML = PAGES.filter(p => p.sea).map(drawn).join(''); $('pages').innerHTML = PAGES.filter(p => !p.sea).map(drawn).join('');
-$('vintage').innerHTML = VINTAGE.map(p => card(`<img src="${p.src}" alt="" loading="lazy">`, p.name, `data-new="${p.id}"`)).join('');
-for (const c of document.querySelectorAll('[data-t]')) { const s = drawPage(findPage(c.dataset.t), 1024, 768); c.width = 512; c.height = 384; const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(s, 0, 0, 512, 384); s.width = 0; }
+$('start').innerHTML = card('<i class="blank"><svg viewBox="0 0 400 300"><path d="M200 200V80M145 130L200 75L255 130M90 190V235H310V190"/></svg></i>', 'Upload a coloring page', 'id="upload"') + card('<i class="blank"><svg viewBox="0 0 400 300"><path d="M70 190C110 60 160 80 150 150S200 250 240 150S310 70 330 130"/></svg></i>', 'Blank page', 'data-new=""');
 // A saved card with a two-tap delete
 function kept(thumb, name, go, remove) {
   const li = document.createElement('li'); li.className = 'kept'; li.innerHTML = '<button class="card"><img alt=""><span></span></button><button class="del">Delete</button>'; li.querySelector('img').src = thumb; li.querySelector('span').textContent = name; li.children[0].onclick = go;
@@ -119,7 +114,7 @@ let outBlob = null, outUrl = ''; // On an ordinary website the browser's own sha
 const web = { async save({ filename, data }) { const f = new File([data], filename, { type: 'image/png' }); if (navigator.maxTouchPoints > 1 && navigator.canShare?.({ files: [f] })) { try { await navigator.share({ files: [f] }); } catch (e) { if (e.name !== 'AbortError') throw e; } } else { const a = document.createElement('a'); a.href = outUrl; a.download = filename; a.click(); } } };
 const dl = window.claude?.use ? claude.use('downloads').catch(() => null) : Promise.resolve(web); dl.then(d => { $('download').hidden = !d; });
 $('save').onclick = async () => { save(); const c = E.flat(); outBlob = await new Promise(r => c.toBlob(r)); c.width = 0; if (!outBlob) return toast("The picture couldn't be made. Try again."); URL.revokeObjectURL(outUrl); $('outImg').src = outUrl = URL.createObjectURL(outBlob); $('out').showModal(); };
-$('download').onclick = async () => { const d = await dl; try { await d.save({ filename: 'neenapaint.png', data: outBlob }); } catch { toast('Not saved. You can touch and hold the picture instead.'); } }; $('closeOut').onclick = () => $('out').close();
+$('download').onclick = async () => { const d = await dl; try { await d.save({ filename: 'neenpaint.png', data: outBlob }); } catch { toast('Not saved. You can touch and hold the picture instead.'); } }; $('closeOut').onclick = () => $('out').close();
 
 // ---------- page position ----------
 const place = () => { const r = stage.getBoundingClientRect(), w = W * view.s, h = H * view.s, m = 90; view.x = Math.max(m - w, Math.min(r.width - m, view.x)); view.y = Math.max(m - h, Math.min(r.height - m, view.y)); sheet.style.transform = `translate(${view.x}px,${view.y}px) scale(${view.s})`; };

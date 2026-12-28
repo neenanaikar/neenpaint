@@ -1,6 +1,6 @@
-# neenapaint
+# neenpaint
 
-I find painting relaxing, but I don't like coloring apps where most of the templates are behind a paywall. In neenapaint every page is free, and any coloring page you find online can be uploaded and turned into an interactive, app-style one, with stay in the lines.
+I find painting relaxing, but I don't like coloring apps where most of the templates are behind a paywall. In neenpaint any coloring page you find online can be uploaded and turned into an interactive, app-style one, with stay in the lines.
 
 It's a cute unicorn coloring book made for iPad. No accounts, no AI and no server: it is a static site, and everything runs in the browser.
 
@@ -10,6 +10,6 @@ It's a cute unicorn coloring book made for iPad. No accounts, no AI and no serve
 
 Run it: `python3 -m http.server` in this folder, then open http://localhost:8000.
 
-`js/pages.js` and `js/ocean.js` hold the drawn pages, `js/engine.js` the painting, `js/app.js` the interface.
+`js/pages.js` keeps the retired built-in pages so older pictures still open, `js/engine.js` the painting, `js/app.js` the interface.
 
-Vintage sea drawings: Pearson Scott Foresman, public domain, via Wikimedia Commons. Unicorn logo painted by Neena.
+Unicorn logo painted by Neena.

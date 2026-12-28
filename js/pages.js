@@ -1,4 +1,5 @@
-// Coloring pages. Each draws black lines on white in a 1024 x 768 space.
+// Retired built-in pages. They are not offered any more, but pictures already colored on
+// them still need their lines. Each draws black lines on white in a 1024 x 768 space.
 // Shapes are filled white, so later shapes hide what is behind them.
 // Saved pictures point at a page's id, so keep ids and drawings stable.
 class Pen {
