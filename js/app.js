@@ -48,11 +48,15 @@ async function sheetOf(p) { if (!p) return null; if (p.draw) return drawPage(p, 
 // ---------- gallery ----------
 const card = (img, name, attr) => `<li><button class="card" ${attr}>${img}<span>${name}</span></button></li>`;
 $('start').innerHTML = card('<i class="blank"><svg viewBox="0 0 400 300"><path d="M200 200V80M145 130L200 75L255 130M90 190V235H310V190"/></svg></i>', 'Upload a coloring page', 'id="upload"') + card('<i class="blank"><svg viewBox="0 0 400 300"><path d="M70 190C110 60 160 80 150 150S200 250 240 150S310 70 330 130"/></svg></i>', 'Blank page', 'data-new=""');
-// A saved card with a two-tap delete
+// Nothing is deleted until the person says yes here
+const ask = (title, text, yes) => new Promise(done => { $('askH').textContent = title; $('askP').textContent = text; $('askYes').textContent = yes; let ok = false; $('askYes').onclick = () => { ok = true; $('ask').close(); }; $('askNo').onclick = () => $('ask').close(); $('ask').onclose = () => done(ok); $('ask').showModal(); $('askNo').focus(); });
+const ICON = { x: '<path d="M6 6L18 18M18 6L6 18"/>', share: '<path d="M12 15V3M7.5 7.5L12 3L16.5 7.5M8 11H5V21H19V11H16"/>' };
+// A saved card with share and delete
 function kept(thumb, name, go, remove, share) {
-  const li = document.createElement('li'); li.className = 'kept'; li.innerHTML = '<button class="card"><img alt=""><span></span></button><button class="del">Delete</button>'; li.querySelector('img').src = thumb; li.querySelector('span').textContent = name; li.children[0].onclick = go;
-  const d = li.children[1]; d.ariaLabel = 'Delete ' + name; d.onclick = async () => { if (d.dataset.sure) { await remove(); gallery(); } else { d.dataset.sure = 1; d.textContent = 'Really delete?'; setTimeout(() => { delete d.dataset.sure; d.textContent = 'Delete'; }, 3000); } };
-  if (share) { const s = document.createElement('button'); s.className = 'del'; s.textContent = 'Share'; s.ariaLabel = 'Share ' + name; s.onclick = share; li.append(s); } return li;
+  const li = document.createElement('li'); li.className = 'kept'; li.innerHTML = '<button class="card"><img alt=""><span></span></button><div class="acts"></div>'; li.querySelector('img').src = thumb; li.querySelector('span').textContent = name; li.children[0].onclick = go;
+  const act = (icon, label, fn) => { const b = document.createElement('button'); b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${ICON[icon]}</svg>`; b.ariaLabel = b.title = label + ' ' + name; b.onclick = fn; li.children[1].append(b); };
+  if (share) act('share', 'Share', share);
+  act('x', 'Delete', async () => { if (await ask(share ? 'delete this picture?' : 'delete this template?', `"${name}" will be gone for good${cloud.me ? ', on all your devices' : ''}.` + (share ? '' : ' pictures you colored from it stay.'), 'delete')) { await remove(); gallery(); } }); return li;
 }
 const fresh = page => open({ id: newId('p'), page, guard: true, owner: cloud.me?.id }, true);
 // Pictures already colored from an upload still need its lines, so it is only hidden then.
@@ -137,8 +141,9 @@ addEventListener('keydown', e => { if (!proj || document.querySelector('dialog[o
 
 // ---------- save as image ----------
 let outBlob = null, outUrl = ''; // On an ordinary website the browser's own share sheet or a download does this job.
-const web = { async save({ filename, data }) { const f = new File([data], filename, { type: 'image/png' }); if (navigator.maxTouchPoints > 1 && navigator.canShare?.({ files: [f] })) { try { await navigator.share({ files: [f] }); } catch (e) { if (e.name !== 'AbortError') throw e; } } else { const a = document.createElement('a'); a.href = outUrl; a.download = filename; a.click(); } } };
-const dl = window.claude?.use ? claude.use('downloads').catch(() => null) : Promise.resolve(web); dl.then(d => { $('download').hidden = !d; });
+const canShare = navigator.maxTouchPoints > 1 && !!navigator.canShare?.({ files: [new File([''], 'a.png', { type: 'image/png' })] }); // iPad's share sheet: photos, messages, X...
+const web = { async save({ filename, data }) { const f = new File([data], filename, { type: 'image/png' }); if (canShare) { try { await navigator.share({ files: [f] }); } catch (e) { if (e.name !== 'AbortError') throw e; } } else { const a = document.createElement('a'); a.href = outUrl; a.download = filename; a.click(); } } };
+const dl = window.claude?.use ? claude.use('downloads').catch(() => null) : Promise.resolve(web); dl.then(d => { $('download').hidden = !d; if (d === web && canShare) $('download').textContent = 'share'; });
 $('save').onclick = async () => { save(); const c = E.flat(); outBlob = await new Promise(r => c.toBlob(r)); c.width = 0; if (!outBlob) return toast("The picture couldn't be made. Try again."); URL.revokeObjectURL(outUrl); $('outImg').src = outUrl = URL.createObjectURL(outBlob); $('shareBox').hidden = !cloud.on; $('shareT').value = proj.page ? findPage(proj.page)?.name || '' : ''; $('out').showModal(); };
 $('download').onclick = async () => { const d = await dl; try { await d.save({ filename: 'neenpaint.png', data: outBlob }); } catch { toast('Not saved. You can touch and hold the picture instead.'); } }; $('closeOut').onclick = () => $('out').close();
 
@@ -197,13 +202,13 @@ let joining = false, then = null;
 function signIn(join, after) { joining = join; then = after || null; $('inH').textContent = join ? 'make an account' : 'sign in'; $('inGo').textContent = join ? 'make my account' : 'sign in'; $('inSwap').textContent = join ? 'i have an account' : 'i am new here'; $('inNote').hidden = !join; $('inPass').autocomplete = join ? 'new-password' : 'current-password'; $('inG').hidden = !cloud.google; if (cloud.google) $('inG').href = cloud.google; say('inErr', ''); if (!$('in').open) $('in').showModal(); }
 $('inSwap').onclick = () => signIn(!joining, then); $('inNo').onclick = () => $('in').close();
 $('inForm').onsubmit = async e => { e.preventDefault(); $('inGo').disabled = true; try { cloud.me = (await cloud.api('POST', joining ? 'join' : 'login', { username: $('inName').value, password: $('inPass').value })).user; $('inPass').value = ''; $('in').close(); toast('hi ' + cloud.me.username + '!'); if (proj) proj.owner ||= cloud.me.id; account(); shared(); cloud.sync(); then?.(); } catch (x) { say('inErr', x.message); } finally { $('inGo').disabled = false; } };
-$('acct').onclick = () => { if (!cloud.me) return signIn(false); $('meName').value = cloud.me.username; $('meG').hidden = !cloud.google || cloud.me.google; if (cloud.google) $('meG').href = cloud.google; $('meTip').textContent = cloud.me.google ? 'you can sign in with google.' : cloud.google ? 'connect google so a forgotten password can\'t lock you out.' : 'keep your password safe. there is no way to reset it yet.'; $('meDel').textContent = 'delete account'; delete $('meDel').dataset.sure; say('meErr', ''); $('me').showModal(); };
+$('acct').onclick = () => { if (!cloud.me) return signIn(false); $('meName').value = cloud.me.username; $('meG').hidden = !cloud.google || cloud.me.google; if (cloud.google) $('meG').href = cloud.google; $('meTip').textContent = cloud.me.google ? 'you can sign in with google.' : cloud.google ? 'connect google so a forgotten password can\'t lock you out.' : 'keep your password safe. there is no way to reset it yet.'; say('meErr', ''); $('me').showModal(); };
 $('meNo').onclick = () => $('me').close();
 $('meForm').onsubmit = async e => { e.preventDefault(); try { cloud.me = (await cloud.api('POST', 'rename', { username: $('meName').value })).user; account(); $('me').close(); toast('saved'); shared(); } catch (x) { say('meErr', x.message); } };
 const bye = async () => { cloud.me = null; cloud.state = ''; $('me').close(); account(); await gallery(); shared(); };
 $('meOut').onclick = async () => { await cloud.sync(); try { await cloud.api('POST', 'logout'); await bye(); toast('signed out. your pictures are waiting in your account.'); } catch (x) { say('meErr', x.message); } };
 $('meDel').onclick = async () => {
-  if (!$('meDel').dataset.sure) { $('meDel').dataset.sure = 1; $('meDel').textContent = 'really delete everything?'; return say('meErr', 'this deletes your account, its saved pictures and your shared posts for good.'); }
+  if (!await ask('delete your account?', 'your account, its saved pictures and your shared posts will be gone for good. pictures already on this device stay here.', 'delete account')) return;
   const id = cloud.me.id; try { await cloud.api('POST', 'leave', { username: cloud.me.username }); for (const k of ['picture', 'page']) for (const x of await cloud.app.all(k)) if (x.owner === id) await cloud.app.mark(k, x.id, { owner: undefined, synced: undefined }); await bye(); toast('account deleted. the pictures on this device are still here.'); } catch (x) { say('meErr', x.message); }
 };
 
@@ -221,8 +226,8 @@ async function shared(more) {
 }
 $('more').onclick = () => shared(true);
 function see(p, review) { const own = cloud.me?.username === p.by; look = p; $('viewImg').src = p.thumb; const i = new Image(); i.onload = () => { if (look === p) $('viewImg').src = i.src; }; i.src = 'api/picture?id=' + p.id; $('viewImg').alt = p.title; $('viewT').textContent = p.title; $('viewBy').textContent = 'by ' + p.by; $('viewRep').hidden = own || !!review; $('viewKeep').hidden = !review; $('viewDel').hidden = !own && !cloud.me?.admin; for (const [k, s] of [['viewRep', 'report'], ['viewDel', 'delete']]) { $(k).textContent = s; delete $(k).dataset.sure; } $('view').showModal(); }
-const twice = (id, ask, go) => { $(id).onclick = async () => { const b = $(id); if (!b.dataset.sure && ask) { b.dataset.sure = 1; b.textContent = ask; return; } try { await go(); $('view').close(); shared(); } catch (x) { toast(x.message); } }; };
-twice('viewRep', 'report this picture?', async () => { await cloud.api('POST', 'report', { id: look.id }); toast('thank you. it will be looked at.'); }); twice('viewDel', 'really delete?', async () => { await cloud.api('DELETE', 'share?id=' + look.id); toast('deleted'); }); twice('viewKeep', '', () => cloud.api('POST', 'keep', { id: look.id })); $('viewNo').onclick = () => $('view').close();
+const twice = (id, ask, go) => { $(id).onclick = async () => { const b = $(id); if (!b.dataset.sure && ask) { b.dataset.sure = 1; b.textContent = ask; return; } try { if (await go() === false) return; $('view').close(); shared(); } catch (x) { toast(x.message); } }; };
+twice('viewRep', 'report this picture?', async () => { await cloud.api('POST', 'report', { id: look.id }); toast('thank you. it will be looked at.'); }); twice('viewDel', '', async () => { if (!await ask('delete this post?', 'it will be removed from the shared gallery for good.', 'delete')) return false; await cloud.api('DELETE', 'share?id=' + look.id); toast('deleted'); }); twice('viewKeep', '', () => cloud.api('POST', 'keep', { id: look.id })); $('viewNo').onclick = () => $('view').close();
 const painted = () => { const c = mk(64, 64), x = c.getContext('2d'); x.drawImage(E.base, 0, 0, 64, 64); return x.getImageData(0, 0, 64, 64).data.some((v, i) => i % 4 === 3 && v > 8); };
 async function share() {
   if (!cloud.me) return signIn(false, share); if (!painted()) return toast('color it a little first!');
