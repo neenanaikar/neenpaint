@@ -300,9 +300,10 @@ async function person(more) {
 $('whoMore').onclick = () => person(true); $('whoEdit').onclick = () => editMe();
 // The link opens the profile in the app and shows the moving preview in messages
 $('whoShare').onclick = async () => {
-  const text = `${cloud.me.username} is on neenpaint, a free coloring app with no ads. upload any coloring page and color it in your browser.`, url = new URL('./?u=' + cloud.me.username, location.href).href, b = $('whoShare');
-  if (navigator.share) { try { await navigator.share({ text, url }); return; } catch (e) { if (e.name === 'AbortError') return; } }
-  try { await navigator.clipboard.writeText(text + ' ' + url); b.textContent = 'link copied'; setTimeout(() => { b.textContent = 'share profile'; }, 2000); } catch { oops(url, 'your link'); }
+  const url = new URL('./?u=' + cloud.me.username, location.href).href, b = $('whoShare');
+  const text = `${cloud.me.username} invites you to join neenpaint! it's an actually free coloring app with no ads. turn any line drawing into a coloring page and color it in your browser. ${url}`; // one text, link last: some apps drop the message when the link is separate
+  if (navigator.share) { try { await navigator.share({ text }); return; } catch (e) { if (e.name === 'AbortError') return; } }
+  try { await navigator.clipboard.writeText(text); b.textContent = 'link copied'; setTimeout(() => { b.textContent = 'share profile'; }, 2000); } catch { oops(url, 'your link'); }
 }; $('whoUp').onclick = () => $('picFile').click();
 // Any photo: the middle square is cut out and shrunk here, which also drops hidden details like where it was taken
 $('picFile').onchange = async e => {
