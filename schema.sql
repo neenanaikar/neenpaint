@@ -50,3 +50,15 @@ create table if not exists likes (
 );
 -- Which saved picture a post came from, so renaming one renames the other
 alter table posts add column if not exists item text;
+-- Optional, private: how to reach the person. Never sent to anyone but them
+alter table users add column if not exists email text;
+-- One row per pair. A request until the other person accepts, then ok is true for both
+create table if not exists friends (
+  from_id text not null references users on delete cascade,
+  to_id text not null references users on delete cascade,
+  ok boolean not null default false,
+  created timestamptz not null default now(),
+  primary key (from_id, to_id), check (from_id <> to_id)
+);
+create unique index if not exists friends_pair on friends (least(from_id, to_id), greatest(from_id, to_id));
+create index if not exists friends_to on friends (to_id);

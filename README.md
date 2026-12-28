@@ -37,6 +37,7 @@ neenpaint does that conversion on your device with classical image processing: *
 - **saved gallery.** private to your account and synced across devices. saves on the device first, so a lost connection doesn't lose work.
 - **shared gallery.** public, and readable without an account. a picture appears there only when its owner posts it. likes need an account, one per person per picture.
 - **names.** each picture has one name. renaming it also renames anything posted from it.
+- **friends.** a request is sent from a profile and only counts once the other person accepts. the shared gallery has explore (everyone) and friends.
 - **profiles.** a picture, a username and everything that person has posted, with a link to share.
 
 ## how it works
@@ -75,7 +76,7 @@ both sliders update a preview that tints each region, so you can see a leak befo
 | interface | galleries, profiles, editor, touch and pencil input | plain html, css, js: [`index.html`](index.html), [`js/app.js`](js/app.js) |
 | local storage | keeps pictures and uploaded pages on the device | indexeddb |
 | sync | copies changes to and from the account, keeps both versions on a conflict | [`js/cloud.js`](js/cloud.js) |
-| api | accounts, saved gallery, shared gallery, likes, profiles, reports | one vercel function, [`api/index.js`](api/index.js) |
+| api | accounts, saved gallery, shared gallery, likes, profiles, friends, reports | one vercel function, [`api/index.js`](api/index.js) |
 | database | users, sessions, picture records, posts, likes | neon postgres, [`schema.sql`](schema.sql) |
 | image files | full-size pictures | private vercel blob store |
 
@@ -97,9 +98,9 @@ both sliders update a preview that tints each region, so you can see a leak befo
 | --- | --- |
 | upload, extraction, auto-mask, freehand | ✅ live |
 | accounts, saved gallery, sync | ✅ live |
-| shared gallery, likes, reports, profiles | ✅ live |
-| google login | 🟡 built, not switched on yet |
-| password reset | ❌ not built. accounts don't collect an email |
+| shared gallery, likes, reports, profiles, friends | ✅ live |
+| google login | ✅ live |
+| password reset | ❌ not built. an email is optional and isn't used for login |
 | pdf upload | ❌ not built. use a screenshot of the page |
 
 ## run it locally
