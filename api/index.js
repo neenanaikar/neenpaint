@@ -100,8 +100,9 @@ const routes = {
     if (!part && b.readUInt32BE(0) !== 0x89504e47) no(400, 'not a picture');
     const [{ used }] = await sql`select coalesce(sum(bytes), 0)::float8 used from files where user_id = ${me.id}`; if (used + b.length > SPACE) no(507, 'your account is full. delete a few pictures to make room');
     await limit('file:' + me.id, 300, 1440); const key = `saved/${me.id}/${id}/${ver}-${part}`;
-    await sql`insert into files values (${key}, ${me.id}, ${id}, ${ver}, ${b.length}) on conflict (key) do update set bytes = excluded.bytes`;
-    await put(key, b, { access: 'private', contentType: 'image/png', addRandomSuffix: false, allowOverwrite: true }); return json({});
+    await sql`insert into files values (${key}, ${me.id}, ${id}, ${ver}, ${b.length}) on conflict (key) do update set bytes = excluded.bytes`.catch(e => { if (e.code === '23503') no(401, 'log in first'); throw e; });
+    await put(key, b, { access: 'private', contentType: 'image/png', addRandomSuffix: false, allowOverwrite: true });
+    if (!(await sql`select 1 from files where key = ${key}`).length) await wipe([key]); return json({}); // the account was deleted meanwhile
   },
   'PUT item+': async ({ req, me }) => { // files first, then this makes them current
     const d = await data(req), id = okId(d.id), ver = okId(d.ver), kind = d.kind === 'page' ? 'page' : 'picture', parts = Math.min(10, Math.max(1, d.parts | 0)), at = Number.isSafeInteger(d.at) && d.at > 0 ? d.at : no(400, 'bad date'), thumb = okThumb(d.thumb);
