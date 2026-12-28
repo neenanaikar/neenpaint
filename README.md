@@ -32,6 +32,7 @@ neenpaint does that conversion on your device with classical image processing: *
 - **auto-mask.** every enclosed region gets its own label. a stroke is clipped to the region it starts in, so it can't cross a line.
 - **freehand.** the same brushes with the mask off.
 - **blank page.** a canvas with no line art.
+- **quiet mode.** the interface fades out when a stroke starts, so only the page is left.
 - **brushes.** marker, crayon, pencil, watercolor, airbrush, eraser, fill and an eyedropper, with adjustable size and opacity. apple pencil pressure sets the stroke width.
 - **saved gallery.** private to your account and synced across devices. saves on the device first, so a lost connection doesn't lose work.
 - **shared gallery.** public, and readable without an account. a picture appears there only when its owner posts it. likes need an account, one per person per picture.

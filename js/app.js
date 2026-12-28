@@ -2,7 +2,7 @@
 const $ = i => document.getElementById(i), store = { get(k) { try { return JSON.parse(localStorage.getItem('coloring-' + k)); } catch { return null; } }, set(k, v) { try { localStorage.setItem('coloring-' + k, JSON.stringify(v)); } catch {} } };
 const COLORS = ['#ffd1dc #f26d8f', '#ffb3b0 #e23d3d', '#ffc7a8 #f0682f', '#ffdca3 #f79a1e', '#fff0a6 #f9cf27', '#eef2a2 #bccb32', '#cfe8a9 #74b043', '#b4dfb8 #2f8f55', '#b5e6d8 #1fa38a', '#b8ebf0 #1fa9c0', '#bfe0fa #2f86d6', '#c3cffa #3a55c4', '#d3c5f7 #6d4bc7', '#e6c3f2 #a13fc0', '#f8c0e4 #d63a9c', '#e9d3ff #4b2a7b', '#c9f2e4 #0d5c63', '#dbe7b8 #4c5f2a', '#fbe3cc #e0ac86', '#c98a5e #8d5534', '#5f3622 #3b2018', '#ead9c4 #b08d62', '#ffffff #d5d2d8', '#98939e #242028'].flatMap(s => s.split(' '));
 const E = new Engine($('paint'), $('lines')), stage = $('stage'), sheet = $('sheet');
-const prefs = Object.assign({ tool: 'marker', color: '#f26d8f', finger: true, set: {}, recent: [] }, store.get('prefs'));
+const prefs = Object.assign({ tool: 'marker', color: '#f26d8f', finger: true, quiet: false, set: {}, recent: [] }, store.get('prefs'));
 const cfg = t => prefs.set[t] ||= { size: TOOLS[t].size, alpha: TOOLS[t].alpha };
 let proj = null, dirty = false, timer = 0, view = { s: 1, x: 0, y: 0 }, penSeen = false;
 
@@ -98,6 +98,7 @@ async function open(m, isNew) {
   const turn = ++opening, slow = setTimeout(() => $('gallery').classList.add('busy'), 300); try { await load(m, isNew, () => turn === opening); } finally { clearTimeout(slow); $('gallery').classList.remove('busy'); }
 }
 async function load(m, isNew, wanted) {
+  hush(false);
   let img = null, sheetC = null; const page = m.page ? findPage(m.page) : null;
   try { if (m.page && !page) throw 0; sheetC = await sheetOf(page); } catch { return oops("That page couldn't be loaded. Check your connection."); }
   if (!isNew) { try { img = await picture(new Blob([await getArt(m.id)], { type: 'image/png' })); } catch { oops("That picture couldn't be opened."); return; } }
@@ -124,7 +125,7 @@ function ui() {
   document.querySelectorAll('[data-tool]').forEach(b => b.ariaPressed = b.dataset.tool === t); document.querySelectorAll('[data-c]').forEach(b => b.ariaPressed = b.dataset.c === prefs.color);
   $('recent').innerHTML = prefs.recent.filter(c => /^#[0-9a-f]{6}$/i.test(c)).map(sw).join(''); $('size').value = Math.sqrt(c.size); $('alpha').value = c.alpha; $('size').disabled = !TOOLS[t].size; $('alpha').disabled = t === 'pick';
   $('sizeOut').textContent = TOOLS[t].size ? Math.round(c.size) : ''; $('alphaOut').textContent = t === 'pick' ? '' : c.alpha + '%';
-  if (proj) { $('stay').ariaPressed = proj.guard; $('free').ariaPressed = !proj.guard; } $('finger').textContent = prefs.finger ? 'Finger draws' : 'Finger moves page'; buttons(); store.set('prefs', prefs);
+  if (proj) { $('stay').ariaPressed = proj.guard; $('free').ariaPressed = !proj.guard; } $('quiet').ariaPressed = prefs.quiet; $('finger').textContent = prefs.finger ? 'Finger draws' : 'Finger moves page'; buttons(); store.set('prefs', prefs);
 }
 const setColor = c => { prefs.color = c; if (['eraser', 'pick'].includes(prefs.tool)) prefs.tool = prefs.last || 'marker'; ui(); };
 const used = () => { if (!COLORS.includes(prefs.color) && !prefs.recent.includes(prefs.color)) { prefs.recent = [prefs.color, ...prefs.recent].slice(0, 6); ui(); } };
@@ -136,6 +137,9 @@ $('size').oninput = e => { cfg(prefs.tool).size = e.target.value ** 2; ui(); }; 
 const guard = g => { proj.guard = g; ui(); if (E.undos.length) changed(); };
 $('stay').onclick = () => guard(true); $('free').onclick = () => guard(false); $('finger').onclick = () => { prefs.finger = !prefs.finger; ui(); };
 const undo = () => { if (E.undo()) changed(); }, redo = () => { if (E.redo()) changed(); };
+// Quiet mode: once you start coloring the buttons fade away. The page itself never moves.
+const hush = on => $('editor').classList.toggle('hush', on && prefs.quiet && prefs.tool !== 'pick');
+$('quiet').onclick = () => { prefs.quiet = !prefs.quiet; ui(); }; $('wake').onclick = () => hush(false); $('editor').addEventListener('click', e => { if (e.target === $('editor')) hush(false); });
 $('undo').onclick = undo; $('redo').onclick = redo; $('back').onclick = gallery; $('fit').onclick = () => fit(); $('clear').onclick = async () => { if (!await ask('clear this page?', 'this wipes all your color. undo brings it back until you leave the page.', 'clear')) return; E.clear(); changed(); };
 // Only for things that failed. When something works, the screen itself shows it.
 const oops = (text, title = 'that didn\'t work') => { if (!$('ask').open) ask(title, text, 'ok', true); };
@@ -166,7 +170,7 @@ function start(e) {
   if (!act.tap) { const c = cfg(t); E.begin(dx, dy, press(e), { tool: t, color: prefs.color, size: c.size, alpha: c.alpha / 100, guard: proj.guard }); }
 }
 function finish(e, cancelled) {
-  const a = act; act = null; if (!a.tap) { cancelled ? E.cancel() : E.end(); if (!cancelled) { if (prefs.tool !== 'eraser') used(); changed(); } return; }
+  const a = act; act = null; if (!cancelled) hush(true); if (!a.tap) { cancelled ? E.cancel() : E.end(); if (!cancelled) { if (prefs.tool !== 'eraser') used(); changed(); } return; }
   if (cancelled || a.far > 14) return; const [x, y] = doc(...loc(e));
   if (prefs.tool === 'fill') { if (E.fill(x, y, prefs.color, cfg('fill').alpha / 100)) { used(); changed(); } } else { const c = E.pick(x, y); if (c) setColor(c); }
 }
@@ -185,7 +189,7 @@ stage.addEventListener('pointerdown', e => {
 });
 stage.addEventListener('pointermove', e => {
   if (e.pointerType !== 'touch') ring(e);
-  if (act && e.pointerId === act.id) { const [x, y] = loc(e); act.far = Math.max(act.far, Math.hypot(x - act.x, y - act.y)); if (act.tap) return; const l = e.getCoalescedEvents?.() || []; for (const c of l.length ? l : [e]) E.move(...doc(...loc(c)), press(c)); return; }
+  if (act && e.pointerId === act.id) { const [x, y] = loc(e); act.far = Math.max(act.far, Math.hypot(x - act.x, y - act.y)); if (act.far > 12) hush(true); if (act.tap) return; const l = e.getCoalescedEvents?.() || []; for (const c of l.length ? l : [e]) E.move(...doc(...loc(c)), press(c)); return; }
   if (!ges || !touches.has(e.pointerId)) return; touches.set(e.pointerId, loc(e)); const m = mid(), o = ges.m; ges.far += Math.hypot(m[0] - o[0], m[1] - o[1]) + Math.abs(m[2] - o[2]);
   if (ges.far > 8 || ges.n === 1) { view.x += m[0] - o[0]; view.y += m[1] - o[1]; if (o[2] && m[2]) zoom(m[2] / o[2], m[0], m[1]); fitted = false; place(); } ges.m = m;
 });
