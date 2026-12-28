@@ -1,0 +1,169 @@
+{
+const $ = i => document.getElementById(i), store = { get(k) { try { return JSON.parse(localStorage.getItem('coloring-' + k)); } catch { return null; } }, set(k, v) { try { localStorage.setItem('coloring-' + k, JSON.stringify(v)); } catch {} } };
+const COLORS = ['#ffd1dc #f26d8f', '#ffb3b0 #e23d3d', '#ffc7a8 #f0682f', '#ffdca3 #f79a1e', '#fff0a6 #f9cf27', '#eef2a2 #bccb32', '#cfe8a9 #74b043', '#b4dfb8 #2f8f55', '#b5e6d8 #1fa38a', '#b8ebf0 #1fa9c0', '#bfe0fa #2f86d6', '#c3cffa #3a55c4', '#d3c5f7 #6d4bc7', '#e6c3f2 #a13fc0', '#f8c0e4 #d63a9c', '#e9d3ff #4b2a7b', '#c9f2e4 #0d5c63', '#dbe7b8 #4c5f2a', '#fbe3cc #e0ac86', '#c98a5e #8d5534', '#5f3622 #3b2018', '#ead9c4 #b08d62', '#ffffff #d5d2d8', '#98939e #242028'].flatMap(s => s.split(' '));
+const E = new Engine($('paint'), $('lines')), stage = $('stage'), sheet = $('sheet');
+const prefs = Object.assign({ tool: 'marker', color: '#f26d8f', finger: true, set: {}, recent: [] }, store.get('prefs'));
+const cfg = t => prefs.set[t] ||= { size: TOOLS[t].size, alpha: TOOLS[t].alpha };
+let proj = null, dirty = false, timer = 0, view = { s: 1, x: 0, y: 0 }, penSeen = false;
+
+// ---------- saved pictures (this device's browser) ----------
+const mem = { meta: new Map(), art: new Map() };
+const dbp = new Promise(r => { try { const q = indexedDB.open('coloring-book', 2); q.onupgradeneeded = () => { const d = q.result, has = d.objectStoreNames; if (!has.contains('meta')) d.createObjectStore('meta', { keyPath: 'id' }); if (!has.contains('art')) d.createObjectStore('art'); if (!has.contains('pages')) d.createObjectStore('pages', { keyPath: 'id' }); }; q.onsuccess = () => { q.result.onversionchange = () => q.result.close(); r(q.result); }; q.onerror = q.onblocked = () => r(null); } catch { r(null); } });
+const tx = async (mode, fn) => { const d = await dbp; if (!d) throw 0; return new Promise((ok, no) => { const t = d.transaction(['meta', 'art', 'pages'], mode), q = fn(t.objectStore('meta'), t.objectStore('art'), t.objectStore('pages')); t.oncomplete = () => ok(q && q.result); t.onerror = t.onabort = () => no(t.error); }); };
+const list = async () => { let a = []; try { a = await tx('readonly', m => m.getAll()); } catch {} return [...a, ...mem.meta.values()].sort((a, b) => b.at - a.at); };
+const getArt = async id => mem.art.get(id) || await tx('readonly', (m, a) => a.get(id));
+const drop = async id => { mem.meta.delete(id); mem.art.delete(id); try { await tx('readwrite', (m, a) => { m.delete(id); a.delete(id); }); } catch {} };
+async function save() {
+  clearTimeout(timer); if (!proj || !dirty) return; dirty = false;
+  const meta = { id: proj.id, page: proj.page, guard: proj.guard, at: Date.now(), thumb: E.flat(480, Math.round(480 * H / W)).toDataURL('image/jpeg', .85) };
+  const blob = await new Promise(r => E.base.toBlob(r)); if (!blob) return; const buf = await blob.arrayBuffer();
+  try { await tx('readwrite', (m, a) => { m.put(meta); a.put(buf, meta.id); }); mem.meta.delete(meta.id); mem.art.delete(meta.id); }
+  catch { mem.meta.set(meta.id, meta); mem.art.set(meta.id, buf); toast("This browser isn't keeping pictures. Use Save picture before you close."); }
+}
+const changed = () => { dirty = true; clearTimeout(timer); timer = setTimeout(save, 1200); buttons(); };
+document.addEventListener('visibilitychange', () => { if (document.hidden) save(); }); addEventListener('pagehide', save);
+
+// ---------- pages ----------
+let mine = []; // pages the person uploaded
+const VINTAGE = [['dolphin', 'Leaping dolphin'], ['turtle', 'Green turtle'], ['octopus', 'Octopus study'], ['seal', 'Swimming seal'], ['bluewhale', 'Blue whale'], ['shell', 'Turreted shell'], ['squid', 'Squid']].map(([f, name]) => ({ id: 'psf-' + f, name, src: `art/${f}.png`, gap: 3 }));
+const findPage = id => PAGES.find(p => p.id === id) || VINTAGE.find(p => p.id === id) || mine.find(p => p.id === id);
+const picture = async blob => { const url = URL.createObjectURL(blob), img = new Image(); try { img.src = url; await img.decode(); return img; } finally { setTimeout(() => URL.revokeObjectURL(url), 5000); } };
+async function sheetOf(p) { if (!p) return null; if (p.draw) return drawPage(p, 2048, 1536); const i = await picture(p.src ? await (await fetch(p.src)).blob() : new Blob([p.buf], { type: 'image/png' })), c = mk(i.naturalWidth, i.naturalHeight); c.getContext('2d', { willReadFrequently: true }).drawImage(i, 0, 0); return c; }
+
+// ---------- gallery ----------
+const card = (img, name, attr) => `<li><button class="card" ${attr}>${img}<span>${name}</span></button></li>`;
+const drawn = p => card(`<canvas data-t="${p.id}"></canvas>`, p.name, `data-new="${p.id}"`);
+$('start').innerHTML = card('<i class="blank"><svg viewBox="0 0 400 300"><path d="M70 190C110 60 160 80 150 150S200 250 240 150S310 70 330 130"/></svg></i>', 'Blank page', 'data-new=""') + card('<i class="blank"><svg viewBox="0 0 400 300"><path d="M200 200V80M145 130L200 75L255 130M90 190V235H310V190"/></svg></i>', 'Upload a coloring page', 'id="upload"');
+$('ocean').innerHTML = PAGES.filter(p => p.sea).map(drawn).join(''); $('pages').innerHTML = PAGES.filter(p => !p.sea).map(drawn).join('');
+$('vintage').innerHTML = VINTAGE.map(p => card(`<img src="${p.src}" alt="" loading="lazy">`, p.name, `data-new="${p.id}"`)).join('');
+for (const c of document.querySelectorAll('[data-t]')) { const s = drawPage(findPage(c.dataset.t), 1024, 768); c.width = 512; c.height = 384; const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(s, 0, 0, 512, 384); s.width = 0; }
+// A saved card with a two-tap delete
+function kept(thumb, name, go, remove) {
+  const li = document.createElement('li'); li.className = 'kept'; li.innerHTML = '<button class="card"><img alt=""><span></span></button><button class="del">Delete</button>'; li.querySelector('img').src = thumb; li.querySelector('span').textContent = name; li.children[0].onclick = go;
+  const d = li.children[1]; d.ariaLabel = 'Delete ' + name; d.onclick = async () => { if (d.dataset.sure) { await remove(); gallery(); } else { d.dataset.sure = 1; d.textContent = 'Really delete?'; setTimeout(() => { delete d.dataset.sure; d.textContent = 'Delete'; }, 3000); } }; return li;
+}
+const fresh = page => open({ id: 'p' + Date.now().toString(36), page, guard: true }, true);
+// Pictures already colored from an upload still need its lines, so it is only hidden then.
+const dropPage = async p => { const used = (await list()).some(m => m.page === p.id); if (used) p.hidden = true; else mine = mine.filter(m => m !== p); try { await tx('readwrite', (m, a, g) => { used ? g.put(p) : g.delete(p.id); }); } catch {} };
+async function gallery() {
+  await save(); proj = null; $('editor').hidden = true; $('gallery').hidden = false; const a = await list(); $('mineWrap').hidden = !a.length;
+  $('mine').replaceChildren(...a.map(m => kept(m.thumb, m.page ? findPage(m.page)?.name || 'Picture' : 'Blank page', () => open(m), () => drop(m.id))));
+  $('start').querySelectorAll('.kept').forEach(e => e.remove()); $('start').append(...mine.filter(p => !p.hidden).map(p => kept(p.thumb, p.name, () => fresh(p.id), () => dropPage(p))));
+}
+$('gallery').addEventListener('click', e => { const b = e.target.closest('[data-new]'); if (b) fresh(b.dataset.new); });
+
+// ---------- upload: find the lines ----------
+let up1 = null, upT = 0; $('upload').onclick = () => $('file').click();
+$('file').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; try { const i = await picture(f); if (!i.naturalWidth) throw 0; up1 = i; } catch { return toast(/pdf/i.test(f.type) ? 'PDFs do not work yet. Take a screenshot of the page and upload that.' : "That file isn't a picture this browser can open."); }
+  $('upName').value = f.name.replace(/\.[^.]*$/, '').replace(/[-_]+/g, ' ').slice(0, 40); $('level').value = 0; $('gap').value = 5; $('up').showModal(); preview(); };
+const sizeTo = area => { const a = up1.naturalWidth / up1.naturalHeight, h = Math.sqrt(area / Math.max(.4, Math.min(2.5, a))); return [Math.round(area / h), Math.round(h)]; };
+const upSize = area => { const a = up1.naturalWidth / up1.naturalHeight; return a > .4 && a < 2.5 ? sizeTo(area) : a >= 2.5 ? [2400, Math.round(2400 / a)].map(v => Math.round(v * Math.sqrt(area / 3145728))) : [Math.round(2400 * a), 2400].map(v => Math.round(v * Math.sqrt(area / 3145728))); };
+function preview() { // tint each shape so gaps are easy to see
+  const [w, h] = upSize(6e5), c = detectLines(up1, w, h, +$('level').value), k = Math.max(w, h) / 2400, x = c.getContext('2d'), d = toLines(c), { lab, boxes } = findRegions(d, w, h, Math.round($('gap').value * k * 1.2)), o = $('upPic'); o.width = w; o.height = h;
+  const im = new ImageData(w, h), pal = [[255, 209, 220], [191, 224, 250], [255, 240, 166], [207, 232, 169], [211, 197, 247], [255, 199, 168], [181, 230, 216]]; for (let i = 0; i < lab.length; i++) { const l = lab[i]; im.data.set(l === 1 ? [255, 255, 255] : pal[l * 5 % 7], i * 4); im.data[i * 4 + 3] = 255; }
+  const p = o.getContext('2d'); p.putImageData(im, 0, 0); p.drawImage(c, 0, 0); const n = boxes.length - 1; $('upCount').textContent = n < 3 ? 'Few shapes found. Try darker lines or closing bigger gaps.' : `${n} shapes to color. Each tint is one shape.`;
+}
+for (const i of ['level', 'gap']) $(i).oninput = () => { clearTimeout(upT); upT = setTimeout(preview, 60); };
+$('upNo').onclick = () => $('up').close();
+$('upGo').onclick = async () => {
+  $('upGo').disabled = true; try {
+    const [w, h] = upSize(3145728), c = detectLines(up1, w, h, +$('level').value), blob = await new Promise(r => c.toBlob(r)), t = mk(480, Math.round(480 * h / w)), x = t.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(c, 0, 0, t.width, t.height); c.width = 0;
+    const p = { id: 'u' + Date.now().toString(36), name: $('upName').value.trim() || 'My page', gap: +$('gap').value, buf: await blob.arrayBuffer(), thumb: t.toDataURL('image/jpeg', .85), at: Date.now() };
+    mine.push(p); $('up').close(); await fresh(p.id); try { await tx('readwrite', (m, a, g) => { g.put(p); }); } catch { toast("This browser isn't keeping uploads, so this page will be gone when you close it."); }
+  } catch { toast("That page couldn't be prepared. Try a smaller picture."); } finally { $('upGo').disabled = false; up1 = $('up').open ? up1 : null; }
+};
+async function open(m, isNew) {
+  let img = null, sheetC = null; const page = m.page ? findPage(m.page) : null;
+  try { if (m.page && !page) throw 0; sheetC = await sheetOf(page); } catch { return toast("That page couldn't be loaded. Check your connection."); }
+  if (!isNew) { try { img = await picture(new Blob([await getArt(m.id)], { type: 'image/png' })); } catch { toast("That picture couldn't be opened."); return; } }
+  proj = { id: m.id, page: m.page, guard: m.guard !== false }; dirty = false;
+  $('gallery').hidden = true; $('editor').hidden = false; $('title').textContent = page ? page.name : 'Blank page'; $('modes').hidden = !page; E.load(sheetC, page?.gap || 0, img); sheet.style.width = W + 'px'; sheet.style.height = H + 'px'; fit(); ui();
+}
+
+// ---------- controls ----------
+const art = { // tool drawings, tips take the current color
+  marker: '<path class="b" d="M0 10H46V34H0Z"/><path class="m" d="M46 13L58 16V28L46 31Z"/><path class="t" d="M58 17L70 19V27L58 27Z"/>',
+  crayon: '<path class="t" d="M0 11H50L68 19V25L50 33H0Z"/><path class="b" d="M0 11H40V33H0Z"/><path class="t" d="M30 11H35V33H30Z"/>',
+  pencil: '<path class="t" d="M0 13H48V31H0Z"/><path class="w" d="M48 13L72 22L48 31Z"/><path class="t" d="M64 19L72 22L64 25Z"/>',
+  water: '<path class="b" d="M0 18H40V26H0Z"/><path class="m" d="M38 15H52V29H38Z"/><path class="t" d="M52 14C62 12 68 18 76 23C68 27 60 32 52 30Z"/>',
+  soft: '<path class="m" d="M0 9H40V35H0Z"/><path class="b" d="M40 14H50V30H40Z"/><g class="t"><circle cx="58" cy="22" r="3"/><circle cx="66" cy="15" r="3"/><circle cx="66" cy="29" r="3"/><circle cx="74" cy="22" r="3"/></g>',
+  eraser: '<path class="b" d="M0 10H36V34H0Z"/><path class="e" d="M36 10H58Q66 10 66 18V26Q66 34 58 34H36Z"/>',
+  fill: '<path class="m" d="M20 16L42 4L58 28L36 41Z"/><path class="t" d="M23 22L54 22L58 28L36 41Z"/><path class="t" d="M66 26C72 34 72 40 66 40S60 34 66 26Z"/>',
+  pick: '<path class="t" d="M22 36L20 40L25 39L46 22L40 16Z"/><path class="b" d="M38 12L50 24L54 20L42 8ZM46 12C52 2 62 8 56 16L50 20Z"/>' };
+$('tools').innerHTML = Object.entries(TOOLS).map(([k, t]) => `<button data-tool="${k}"><svg viewBox="0 0 80 44" aria-hidden="true">${art[k]}</svg><span>${t.name}</span></button>`).join('');
+const sw = c => `<button data-c="${c}" style="background:${c}" aria-label="Color ${c}"></button>`; $('swatches').innerHTML = COLORS.map(sw).join('');
+function buttons() { $('undo').disabled = !E.undos.length; $('redo').disabled = !E.redos.length; }
+function ui() {
+  const t = prefs.tool, c = cfg(t); document.documentElement.style.setProperty('--c', prefs.color); $('custom').value = prefs.color;
+  document.querySelectorAll('[data-tool]').forEach(b => b.ariaPressed = b.dataset.tool === t); document.querySelectorAll('[data-c]').forEach(b => b.ariaPressed = b.dataset.c === prefs.color);
+  $('recent').innerHTML = prefs.recent.filter(c => /^#[0-9a-f]{6}$/i.test(c)).map(sw).join(''); $('size').value = Math.sqrt(c.size); $('alpha').value = c.alpha; $('size').disabled = !TOOLS[t].size; $('alpha').disabled = t === 'pick';
+  $('sizeOut').textContent = TOOLS[t].size ? Math.round(c.size) : ''; $('alphaOut').textContent = t === 'pick' ? '' : c.alpha + '%';
+  if (proj) { $('stay').ariaPressed = proj.guard; $('free').ariaPressed = !proj.guard; } $('finger').textContent = prefs.finger ? 'Finger draws' : 'Finger moves page'; buttons(); store.set('prefs', prefs);
+}
+const setColor = c => { prefs.color = c; if (['eraser', 'pick'].includes(prefs.tool)) prefs.tool = prefs.last || 'marker'; ui(); };
+const used = () => { if (!COLORS.includes(prefs.color) && !prefs.recent.includes(prefs.color)) { prefs.recent = [prefs.color, ...prefs.recent].slice(0, 6); ui(); } };
+const setTool = t => { if (!['eraser', 'pick'].includes(t)) prefs.last = t; prefs.tool = t; ui(); };
+$('tools').onclick = e => { const b = e.target.closest('button'); if (b) setTool(b.dataset.tool); };
+$('colors').onclick = e => { const b = e.target.closest('[data-c]'); if (b) setColor(b.dataset.c); };
+$('custom').oninput = e => setColor(e.target.value);
+$('size').oninput = e => { cfg(prefs.tool).size = e.target.value ** 2; ui(); }; $('alpha').oninput = e => { cfg(prefs.tool).alpha = +e.target.value; ui(); };
+const guard = g => { proj.guard = g; ui(); if (E.undos.length) changed(); toast(g ? 'Color stays in the shape you start in' : 'Color goes wherever you do'); };
+$('stay').onclick = () => guard(true); $('free').onclick = () => guard(false); $('finger').onclick = () => { prefs.finger = !prefs.finger; ui(); };
+const undo = () => { if (E.undo()) changed(); }, redo = () => { if (E.redo()) changed(); };
+$('undo').onclick = undo; $('redo').onclick = redo; $('back').onclick = gallery; $('fit').onclick = () => fit(); $('clear').onclick = () => { E.clear(); changed(); toast('Page cleared. Undo brings it back.'); };
+let tt; const toast = s => { $('toast').textContent = s; $('toast').classList.add('on'); clearTimeout(tt); tt = setTimeout(() => $('toast').classList.remove('on'), 2400); };
+addEventListener('keydown', e => { if (!proj || $('out').open) return; const k = e.key.toLowerCase(); if ((e.metaKey || e.ctrlKey) && k === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); } else if (k === '[' || k === ']') { const c = cfg(prefs.tool); if (c.size) { c.size = Math.max(2, Math.min(256, c.size * (k === ']' ? 1.2 : 1 / 1.2))); ui(); } } });
+
+// ---------- save as image ----------
+let outBlob = null, outUrl = ''; // On an ordinary website the browser's own share sheet or a download does this job.
+const web = { async save({ filename, data }) { const f = new File([data], filename, { type: 'image/png' }); if (navigator.maxTouchPoints > 1 && navigator.canShare?.({ files: [f] })) { try { await navigator.share({ files: [f] }); } catch (e) { if (e.name !== 'AbortError') throw e; } } else { const a = document.createElement('a'); a.href = outUrl; a.download = filename; a.click(); } } };
+const dl = window.claude?.use ? claude.use('downloads').catch(() => null) : Promise.resolve(web); dl.then(d => { $('download').hidden = !d; });
+$('save').onclick = async () => { save(); const c = E.flat(); outBlob = await new Promise(r => c.toBlob(r)); c.width = 0; if (!outBlob) return toast("The picture couldn't be made. Try again."); URL.revokeObjectURL(outUrl); $('outImg').src = outUrl = URL.createObjectURL(outBlob); $('out').showModal(); };
+$('download').onclick = async () => { const d = await dl; try { await d.save({ filename: 'neenapaint.png', data: outBlob }); } catch { toast('Not saved. You can touch and hold the picture instead.'); } }; $('closeOut').onclick = () => $('out').close();
+
+// ---------- page position ----------
+const place = () => { const r = stage.getBoundingClientRect(), w = W * view.s, h = H * view.s, m = 90; view.x = Math.max(m - w, Math.min(r.width - m, view.x)); view.y = Math.max(m - h, Math.min(r.height - m, view.y)); sheet.style.transform = `translate(${view.x}px,${view.y}px) scale(${view.s})`; };
+const fitS = () => { const r = stage.getBoundingClientRect(); return Math.max(.05, Math.min((r.width - 28) / W, (r.height - 28) / H)); };
+let fitted = true; function fit() { const r = stage.getBoundingClientRect(); view.s = fitS(); view.x = (r.width - W * view.s) / 2; view.y = (r.height - H * view.s) / 2; fitted = true; place(); }
+const zoom = (k, x, y) => { const s = Math.max(fitS() * .6, Math.min(5, view.s * k)); k = s / view.s; view.x = x - (x - view.x) * k; view.y = y - (y - view.y) * k; view.s = s; fitted = false; };
+const ro = new ResizeObserver(() => { if (!$('editor').hidden) fitted ? fit() : place(); }); ro.observe(stage);
+const loc = e => { const r = stage.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }, doc = (x, y) => [(x - view.x) / view.s, (y - view.y) / view.s];
+stage.addEventListener('wheel', e => { e.preventDefault(); const [x, y] = loc(e); if (e.ctrlKey || e.metaKey) zoom(Math.exp(-e.deltaY * .01), x, y); else { view.x -= e.deltaX; view.y -= e.deltaY; fitted = false; } place(); }, { passive: false });
+
+// ---------- pencil, finger, mouse ----------
+const touches = new Map(); let act = null, ges = null;
+const press = e => e.pointerType === 'pen' ? .3 + 1.1 * Math.min(1, e.pressure || .3) : 1;
+function start(e) {
+  const [x, y] = loc(e), [dx, dy] = doc(x, y), t = prefs.tool; act = { id: e.pointerId, type: e.pointerType, x, y, t0: performance.now(), far: 0, tap: t === 'fill' || t === 'pick' };
+  if (!act.tap) { const c = cfg(t); E.begin(dx, dy, press(e), { tool: t, color: prefs.color, size: c.size, alpha: c.alpha / 100, guard: proj.guard }); }
+}
+function finish(e, cancelled) {
+  const a = act; act = null; if (!a.tap) { cancelled ? E.cancel() : E.end(); if (!cancelled) { if (prefs.tool !== 'eraser') used(); changed(); } return; }
+  if (cancelled || a.far > 14) return; const [x, y] = doc(...loc(e));
+  if (prefs.tool === 'fill') { if (E.fill(x, y, prefs.color, cfg('fill').alpha / 100)) { used(); changed(); } } else { const c = E.pick(x, y); if (c) setColor(c); }
+}
+const mid = () => { const p = [...touches.values()].slice(0, 2); return p.length < 2 ? [p[0][0], p[0][1], 0] : [(p[0][0] + p[1][0]) / 2, (p[0][1] + p[1][1]) / 2, Math.hypot(p[0][0] - p[1][0], p[0][1] - p[1][1])]; };
+stage.addEventListener('pointerdown', e => {
+  if (!proj || (e.pointerType === 'mouse' && e.button)) return; e.preventDefault(); try { stage.setPointerCapture(e.pointerId); } catch {}
+  if (e.pointerType !== 'touch') {
+    if (e.pointerType === 'pen' && !penSeen) { penSeen = true; if (prefs.finger && !prefs.penKnown) { prefs.finger = false; prefs.penKnown = true; ui(); toast('Pencil found. Your fingers now move the page.'); } }
+    if (act) act.type === 'touch' ? finish(e, true) : 0; ges = null; touches.clear(); if (!act) start(e); return;
+  }
+  if (act && (act.type !== 'touch' || (performance.now() - act.t0 > 300 && act.far > 14))) return; // a resting palm
+  touches.set(e.pointerId, loc(e));
+  if (touches.size === 1 && prefs.finger) return start(e);
+  if (act) finish(e, true);
+  ges = { n: Math.max(touches.size, ges?.n || 0), t0: ges?.t0 || performance.now(), far: ges?.far || 0, m: mid() };
+});
+stage.addEventListener('pointermove', e => {
+  if (e.pointerType !== 'touch') ring(e);
+  if (act && e.pointerId === act.id) { const [x, y] = loc(e); act.far = Math.max(act.far, Math.hypot(x - act.x, y - act.y)); if (act.tap) return; const l = e.getCoalescedEvents?.() || []; for (const c of l.length ? l : [e]) E.move(...doc(...loc(c)), press(c)); return; }
+  if (!ges || !touches.has(e.pointerId)) return; touches.set(e.pointerId, loc(e)); const m = mid(), o = ges.m; ges.far += Math.hypot(m[0] - o[0], m[1] - o[1]) + Math.abs(m[2] - o[2]);
+  if (ges.far > 8 || ges.n === 1) { view.x += m[0] - o[0]; view.y += m[1] - o[1]; if (o[2] && m[2]) zoom(m[2] / o[2], m[0], m[1]); fitted = false; place(); } ges.m = m;
+});
+const up = c => e => { touches.delete(e.pointerId); if (act && e.pointerId === act.id) return finish(e, c); if (!ges) return; if (touches.size) { ges.m = mid(); return; } const g = ges; ges = null; if (!c && g.far < 14 && performance.now() - g.t0 < 350) { if (g.n === 2) undo(); if (g.n === 3) redo(); } };
+stage.addEventListener('pointerup', up(false)); stage.addEventListener('pointercancel', up(true)); stage.addEventListener('pointerleave', () => { $('ring').hidden = true; });
+function ring(e) { const c = cfg(prefs.tool).size * view.s, [x, y] = loc(e), r = $('ring'); r.hidden = !c; r.style.cssText = `width:${c}px;height:${c}px;transform:translate(${x - c / 2}px,${y - c / 2}px)`; }
+for (const n of ['touchstart', 'touchmove']) stage.addEventListener(n, e => e.preventDefault(), { passive: false }); for (const n of ['gesturestart', 'dblclick']) $('editor').addEventListener(n, e => e.preventDefault());
+ui(); tx('readonly', (m, a, g) => g.getAll()).then(a => { mine = a; }, () => {}).then(gallery);
+}
