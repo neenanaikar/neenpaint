@@ -69,7 +69,7 @@ function kept(thumb, name, go, remove, share, rename) {
   const act = (icon, label, fn) => { const b = document.createElement('button'); b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${ICON[icon]}</svg>`; b.ariaLabel = b.title = label + ' ' + name; b.onclick = fn; li.children[1].append(b); };
   if (rename) act('name', 'Rename', rename);
   if (share) act('share', 'Share', share);
-  act('x', 'Delete', async () => { if (await ask(share ? 'delete this picture?' : 'delete this template?', `"${name}" will be deleted${cloud.me ? ' from all your devices' : ''}. this can't be undone.` + (share ? '' : ' pictures colored from it stay.'), 'delete')) { await remove(); gallery(); } }); return li;
+  act('x', 'Delete', async () => { if (await ask(share ? 'delete this picture?' : 'delete this template?', `"${name}" will be deleted${cloud.me ? ' from all your devices' + (share ? ', and from the shared gallery if you posted it' : '') : ''}. this can't be undone.` + (share ? '' : ' pictures colored from it stay.'), 'delete')) { await remove(); gallery(); } }); return li;
 }
 const fresh = page => open({ id: newId('p'), page, guard: true, owner: cloud.me?.id }, true);
 // Pictures already colored from an upload still need its lines, so it is only hidden then.
@@ -225,16 +225,18 @@ function account() {
   $('where').textContent = u ? 'private to your account' : 'saved on this device';
 }
 const say = (id, s) => { $(id).textContent = s; };
+// Who sent the invite link this device opened, kept until someone makes an account or logs in
+const invite = v => { const k = 'neenpaint-invite'; try { if (v) localStorage.setItem(k, JSON.stringify(v)); else if (v === null) localStorage.removeItem(k); return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
 let joining = false, then = null;
-function signIn(join, after) { joining = join; then = after || null; $('inH').textContent = join ? 'make an account' : 'log in'; $('inGo').textContent = join ? 'make my account' : 'log in'; $('inSwap').textContent = join ? 'i have an account' : 'i am new here'; $('inMailBox').hidden = !join; $('inPass').autocomplete = join ? 'new-password' : 'current-password'; $('inG').hidden = !cloud.google; if (cloud.google) $('inG').href = cloud.google; say('inErr', '');
+function signIn(join, after) { joining = join; then = after || null; $('inH').textContent = join ? 'make an account' : 'log in'; $('inGo').textContent = join ? 'make my account' : 'log in'; $('inSwap').textContent = join ? 'i have an account' : 'i am new here'; $('inMailBox').hidden = !join; $('inPass').autocomplete = join ? 'new-password' : 'current-password'; $('inG').hidden = !cloud.google; const from = join && invite(); $('inPal').hidden = !from; $('inPal').textContent = from ? `you'll be friends with ${from.name}` : ''; if (cloud.google) $('inG').href = cloud.google + (from ? '?i=' + from.code : ''); say('inErr', '');
   if (tab === 'land') return $('landForm').append($('inForm')); $('in').append($('inForm')); if (!$('in').open) $('in').showModal(); }
 $('inSwap').onclick = () => signIn(!joining, then); $('inNo').onclick = () => $('in').close();
-$('inForm').onsubmit = async e => { e.preventDefault(); $('inGo').disabled = true; try { cloud.me = (await cloud.api('POST', joining ? 'join' : 'login', { username: $('inName').value, password: $('inPass').value, ...(joining ? { email: $('inMail').value } : {}) })).user; $('inPass').value = $('inMail').value = ''; $('in').close(); if (proj) proj.owner ||= cloud.me.id; if (tab === 'land') show('mine'); account(); pals(); await cards(); const next = then; then = null; if (next) { await next(); shared(); } else if (!proj) joining ? visit(cloud.me.username) : show('mine'); cloud.sync(); } catch (x) { say('inErr', x.message); } finally { $('inGo').disabled = false; } };
-$('acct').onclick = () => cloud.me ? visit(cloud.me.username) : signIn(false);
+$('inForm').onsubmit = async e => { e.preventDefault(); $('inGo').disabled = true; try { cloud.me = (await cloud.api('POST', joining ? 'join' : 'login', { username: $('inName').value, password: $('inPass').value, ...(joining ? { email: $('inMail').value, invite: invite()?.code } : {}) })).user; $('inPass').value = $('inMail').value = ''; invite(null); $('in').close(); if (proj) proj.owner ||= cloud.me.id; if (tab === 'land') show('mine'); account(); pals(); await cards(); const next = then; then = null; if (next) { await next(); shared(); } else if (!proj) joining ? visit(cloud.me.username) : show('mine'); cloud.sync(); } catch (x) { say('inErr', x.message); } finally { $('inGo').disabled = false; } };
+$('acct').onclick = () => cloud.me ? visit(cloud.me.username) : signIn(!!invite());
 const editMe = () => { $('meName').value = cloud.me.username; $('meMail').value = cloud.me.email || ''; $('meG').hidden = !cloud.google || cloud.me.google; if (cloud.google) $('meG').href = cloud.google; $('meTip').textContent = cloud.me.google ? 'google connected' : ''; say('meErr', ''); $('me').showModal(); };
 $('meNo').onclick = () => $('me').close();
 $('meForm').onsubmit = async e => { e.preventDefault(); try { cloud.me = (await cloud.api('POST', 'profile', { username: $('meName').value, email: $('meMail').value })).user; who = cloud.me.username; account(); $('me').close(); shared(); } catch (x) { say('meErr', x.message); } };
-const bye = async () => { cloud.me = null; mates = { friends: [], asks: [] }; pick(false); posts = []; $('all').replaceChildren(); $('allNote').textContent = 'loading…'; cloud.state = ''; $('me').close(); account(); await gallery(); show('land'); };
+const bye = async () => { cloud.me = null; mates = { friends: [], asks: [] }; found = []; $('findT').value = ''; say('findNote', ''); pick(false); posts = []; $('all').replaceChildren(); $('allNote').textContent = 'loading…'; cloud.state = ''; $('me').close(); account(); await gallery(); show('land'); };
 $('meOut').onclick = async () => { await cloud.sync(); try { await cloud.api('POST', 'logout'); await bye(); } catch (x) { say('meErr', x.message); } };
 $('meDel').onclick = async () => {
   if (!await ask('delete your account?', 'your account, saved pictures and shared posts will be deleted. this can\'t be undone.', 'delete account')) return;
@@ -262,7 +264,7 @@ async function like(p, on) {
 }
 const post = (p, review) => { const li = document.createElement('li'); li.innerHTML = '<button class="card"><img alt=""><span></span></button>'; li.querySelector('img').src = p.thumb; li.querySelector('span').textContent = p.title; const foot = document.createElement('div'); foot.className = 'foot'; foot.append(tab === 'who' ? document.createElement('i') : by(p.by, review ? ` · reported ${p.reports}x` : '')); if (!review) foot.append(heart(p)); li.append(foot); li.children[0].onclick = () => see(p, review); return li; };
 // ---------- friends: both people have to agree ----------
-let mates = { friends: [], asks: [] }, onlyPals = false;
+let mates = { friends: [], asks: [] }, found = [], onlyPals = false;
 async function pals() { if (!cloud.on || !cloud.me) return paintPals(); const id = cloud.me.id; try { const m = await cloud.api('GET', 'friends'); if (cloud.me?.id === id) mates = m; } catch {} paintPals(); }
 function paintPals() {
   account(); // a bell shows next to the name while a request is waiting
@@ -270,14 +272,21 @@ function paintPals() {
   $('askBox').hidden = !mates.asks.length || tab !== 'who' || who !== cloud.me?.username; $('palH').hidden = !mates.friends.length;
   $('palList').replaceChildren(...mates.friends.map(name => { const p = by(name); p.textContent = name; return p; }));
 }
+function paintFound() {
+  $('found').replaceChildren(...found.map(p => {
+    const li = document.createElement('li'), n = by(p.name), can = p.friend === 'none' || p.friend === 'asked', b = document.createElement(can ? 'button' : 'span'); n.textContent = p.name;
+    b.textContent = { none: 'add friend', asked: 'accept request', sent: 'request sent', friends: 'friends' }[p.friend]; if (can) { b.className = 'hot'; b.ariaLabel = `${b.textContent}: ${p.name}`; b.onclick = () => befriend(p.name, true); } li.append(n, b); return li;
+  }));
+}
+$('findForm').onsubmit = async e => { e.preventDefault(); say('findNote', 'searching…'); try { found = (await cloud.api('GET', 'find?name=' + encodeURIComponent($('findT').value.trim()))).people; say('findNote', found.length ? '' : 'nobody found'); } catch (x) { found = []; say('findNote', x.message); } paintFound(); };
 function pick(f) { onlyPals = f; $('pickAll').ariaPressed = !f; $('pickPals').ariaPressed = f; $('pals').hidden = !f; posts = []; $('all').replaceChildren(); $('more').hidden = true; $('allNote').textContent = 'loading…'; }
 $('pickAll').onclick = () => { pick(false); shared(); };
 $('pickPals').onclick = () => { const go = () => { pick(true); return shared(); }; cloud.me ? go() : signIn(true, go); };
 async function befriend(name, on) {
-  const bs = document.querySelectorAll('#whoPal button,#asks button'); bs.forEach(b => { b.disabled = true; });
+  const bs = document.querySelectorAll('#whoPal button,#asks button,#found button'); bs.forEach(b => { b.disabled = true; });
   try {
     const s = (await cloud.api('POST', 'friend', { name, on })).friend, rest = l => l.filter(x => x !== name); mates = { asks: rest(mates.asks), friends: s === 'friends' ? [...rest(mates.friends), name].sort() : rest(mates.friends) };
-    paintPals(); if (tab === 'who' && who === name) { paintPal(s, false); standing(s); } else if (tab === 'all' && onlyPals) { pick(true); await shared(); }
+    for (const p of found) if (p.name === name) p.friend = s; paintFound(); paintPals(); if (tab === 'who' && who === name) { paintPal(s, false); standing(s); } else if (tab === 'all' && onlyPals) { pick(true); await shared(); }
   } catch (x) { oops(x.message); pals(); if (tab === 'who') person(); } finally { bs.forEach(b => { b.disabled = false; }); }
 }
 const standing = s => { $('whoInfo').textContent = [{ friends: 'friends', sent: 'friend request sent', asked: 'wants to be friends' }[s], theirs.length ? '' : 'nothing shared yet'].filter(Boolean).join(' · '); };
@@ -300,7 +309,7 @@ async function person(more) {
 $('whoMore').onclick = () => person(true); $('whoEdit').onclick = () => editMe();
 // The link opens the profile in the app and shows the moving preview in messages
 $('whoShare').onclick = async () => {
-  const url = new URL('./?u=' + cloud.me.username, location.href).href, b = $('whoShare');
+  const url = new URL('./?u=' + cloud.me.username + (cloud.me.invite ? '&i=' + cloud.me.invite : ''), location.href).href, b = $('whoShare');
   const text = `${cloud.me.username} invites you to join neenpaint! it's an actually free coloring app with no ads. turn any line drawing into a coloring page and color it in your browser. ${url}`; // one text, link last: some apps drop the message when the link is separate
   if (navigator.share) { try { await navigator.share({ text }); return; } catch (e) { if (e.name === 'AbortError') return; } }
   try { await navigator.clipboard.writeText(text); b.textContent = 'link copied'; setTimeout(() => { b.textContent = 'share profile'; }, 2000); } catch { oops(url, 'your link'); }
@@ -315,7 +324,7 @@ async function shared(more) {
   if (cloud.on && tab === 'who') return person();
   if (!cloud.on || tab !== 'all') return; const n = ++asked;
   try { if (onlyPals) await pals(); const j = await cloud.api('GET', 'shared?' + new URLSearchParams({ ...(onlyPals ? { friends: 1 } : {}), ...(more ? { before: posts.at(-1).at } : {}) })), rev = cloud.me?.admin && !onlyPals ? (await cloud.api('GET', 'review')).posts : []; if (n !== asked) return; posts = more ? [...posts, ...j.posts] : j.posts;
-    $('all').replaceChildren(...posts.map(p => post(p))); $('more').hidden = !j.more; $('allNote').textContent = posts.length ? '' : !onlyPals ? 'nothing here yet' : mates.friends.length ? 'your friends haven\'t posted yet' : 'no friends yet. add someone from their profile';
+    $('all').replaceChildren(...posts.map(p => post(p))); $('more').hidden = !j.more; $('allNote').textContent = posts.length ? '' : !onlyPals ? 'nothing here yet' : mates.friends.length ? 'your friends haven\'t posted yet' : 'no friends yet';
     $('revWrap').hidden = !rev.length; $('rev').replaceChildren(...rev.map(p => post(p, true)));
   } catch (x) { if (n === asked) $('allNote').textContent = 'the shared gallery couldn\'t load: ' + x.message; }
 }
@@ -335,7 +344,7 @@ $('shareGo').onclick = share; $('shareT').onchange = () => { if (proj) setName(p
 
 ui(); (async () => {
   try { mine = await tx('readonly', (m, a, g) => g.getAll()); } catch {} await cloud.init(); account(); pals(); await gallery(); show('mine'); cloud.sync();
-  const to = new URLSearchParams(location.search).get('u'); if (to) { history.replaceState(null, '', location.pathname); visit(to); }
-  const back = new URLSearchParams(location.search).get('signin'); if (back) { history.replaceState(null, '', location.pathname); if (back === 'new' && cloud.me) visit(cloud.me.username); else if (back !== 'linked') oops(back === 'used' ? 'that google account already has its own neenpaint account.' : 'google login failed. try again.'); }
+  const link = new URLSearchParams(location.search), to = link.get('u'), code = link.get('i'); if (to && /^[a-f0-9]{16}$/.test(code) && !cloud.me) invite({ name: to.slice(0, 20), code }); if (to) { history.replaceState(null, '', location.pathname); visit(to); }
+  const back = new URLSearchParams(location.search).get('signin'); if (back) { history.replaceState(null, '', location.pathname); if (back === 'new') invite(null); if (back === 'new' && cloud.me) visit(cloud.me.username); else if (back !== 'linked') oops(back === 'used' ? 'that google account already has its own neenpaint account.' : 'google login failed. try again.'); }
 })();
 }

@@ -62,3 +62,6 @@ create table if not exists friends (
 );
 create unique index if not exists friends_pair on friends (least(from_id, to_id), greatest(from_id, to_id));
 create index if not exists friends_to on friends (to_id);
+-- The code in a person's invite link. Whoever makes an account from the link becomes their friend
+alter table users add column if not exists invite text not null default left(replace(gen_random_uuid()::text, '-', ''), 16);
+create unique index if not exists users_invite on users (invite);

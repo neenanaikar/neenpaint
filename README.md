@@ -35,9 +35,9 @@ neenpaint does that conversion on your device with classical image processing: *
 - **quiet mode.** the interface fades out when a stroke starts, so only the page is left.
 - **brushes.** marker, crayon, pencil, watercolor, airbrush, eraser, fill and an eyedropper, with adjustable size and opacity. apple pencil pressure sets the stroke width.
 - **saved gallery.** private to your account and synced across devices. saves on the device first, so a lost connection doesn't lose work.
-- **shared gallery.** public, and readable without an account. a picture appears there only when its owner posts it. likes need an account, one per person per picture.
+- **shared gallery.** public, and readable without an account. a picture appears there only when its owner posts it, and deleting the picture deletes the post. likes need an account, one per person per picture.
 - **names.** each picture has one name. renaming it also renames anything posted from it.
-- **friends.** a request is sent from a profile and only counts once the other person accepts. the shared gallery has explore (everyone) and friends.
+- **friends.** find someone by username and send a request. it only counts once they accept, or right away if they made their account from your invite link. the shared gallery has explore (everyone) and friends.
 - **profiles.** a picture, a username and everything that person has posted, with a link to share.
 
 ## how it works

@@ -36,26 +36,29 @@ const local = req => /^(localhost|127\.0\.0\.1)$/.test(new URL(req.url).hostname
 const setCookie = (req, k, v, age) => `${k}=${v}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${age}${local(req) ? '' : '; Secure'}`;
 async function whoami(req) {
   const t = cookie(req, 'neenpaint'); if (!t) return null;
-  return (await sql`select u.id, u.username, u.admin, u.email, u.pass is not null as haspass, u.google is not null as hasgoogle from sessions s join users u on u.id = s.user_id where s.hash = ${sha(t)} and s.expires > now()`)[0] || null;
+  return (await sql`select u.id, u.username, u.admin, u.email, u.invite, u.pass is not null as haspass, u.google is not null as hasgoogle from sessions s join users u on u.id = s.user_id where s.hash = ${sha(t)} and s.expires > now()`)[0] || null;
 }
 async function start(req, id) { const t = rnd(32); await sql`insert into sessions values (${sha(t)}, ${id}, now() + ${DAYS} * interval '1 day')`; return setCookie(req, 'neenpaint', t, DAYS * 86400); }
 const makePw = async p => { const salt = rnd(16); return salt + ':' + (await hashPw(p, salt, 64)).toString('hex'); };
 const checkPw = async (p, saved) => { const [salt, h] = (saved || 'none:' + '0'.repeat(128)).split(':'), a = await hashPw(String(p ?? '').slice(0, 200), salt, 64); return timingSafeEqual(a, Buffer.from(h, 'hex')) && !!saved; };
 const taken = e => { if (e.code === '23505') no(409, 'that username is taken'); throw e; };
-const show = u => u && { id: u.id, username: u.username, admin: u.admin, email: u.email || '', password: u.haspass, google: u.hasgoogle };
+const show = u => u && { id: u.id, username: u.username, admin: u.admin, email: u.email || '', invite: u.invite, password: u.haspass, google: u.hasgoogle };
 const wipe = async keys => { if (keys.length) try { await del(keys); } catch (e) { console.error('blob delete failed', e.message); } };
 async function send(key, type, headers) { const f = await get(key, { access: 'private' }); if (f?.statusCode !== 200) no(404, 'not found'); return new Response(f.stream, { headers: { 'content-type': type, 'x-content-type-options': 'nosniff', ...headers } }); }
 
 // How two people stand, as the first one sees it: friends, sent (I asked), asked (they asked) or none
 const between = async (me, id) => { const [f] = await sql`select ok, from_id from friends where (from_id = ${me.id} and to_id = ${id}) or (from_id = ${id} and to_id = ${me.id})`; return !f ? 'none' : f.ok ? 'friends' : f.from_id === me.id ? 'sent' : 'asked'; };
 
+// A new account made from someone's invite link starts out as their friend
+const invited = async (code, id) => { if (/^[a-f0-9]{16}$/.test(code || '')) await sql`insert into friends (from_id, to_id, ok) select id, ${id}, true from users where invite = ${code} and id <> ${id} on conflict do nothing`; };
+
 // ---------- routes: "METHOD name", + needs an account, ! needs the admin ----------
 const routes = {
   'GET me': async ({ me }) => json({ user: show(me), google: G_ID && G_SECRET ? APP + '/api/google' : null }),
   'POST join': async ({ req }) => {
     const d = await data(req), name = okName(d.username), pw = okPass(d.password), email = okMail(d.email); await limit('join:' + ip(req), 30, 60);
-    const id = rnd(), pass = await makePw(pw); try { await sql`insert into users (id, username, pass, email) values (${id}, ${name}, ${pass}, ${email})`; } catch (e) { taken(e); }
-    return json({ user: { id, username: name, admin: false, email: email || '', password: true, google: false } }, 200, { 'set-cookie': await start(req, id) });
+    const id = rnd(), pass = await makePw(pw); let u; try { [u] = await sql`insert into users (id, username, pass, email) values (${id}, ${name}, ${pass}, ${email}) returning invite`; } catch (e) { taken(e); }
+    await invited(d.invite, id); return json({ user: { id, username: name, admin: false, email: email || '', invite: u.invite, password: true, google: false } }, 200, { 'set-cookie': await start(req, id) });
   },
   'POST login': async ({ req }) => {
     const d = await data(req), name = String(d.username ?? '').trim().toLowerCase().slice(0, 40); await limit('login:' + name, 10, 15);
@@ -74,14 +77,14 @@ const routes = {
   },
 
   // Google: only its anonymous id for the person is kept
-  'GET google': async ({ req }) => {
+  'GET google': async ({ req, q }) => {
     if (!G_ID || !G_SECRET) no(404, 'google sign-in is not set up'); const state = rnd(16), proof = rnd(32);
     const u = new URL('https://accounts.google.com/o/oauth2/v2/auth'); u.search = new URLSearchParams({ client_id: G_ID, redirect_uri: APP + '/api/google-back', response_type: 'code', scope: 'openid', state, code_challenge: createHash('sha256').update(proof).digest('base64url'), code_challenge_method: 'S256', prompt: 'select_account' });
-    return new Response(null, { status: 302, headers: { location: u.href, 'cache-control': 'no-store', 'set-cookie': setCookie(req, 'neenpaint_g', state + '.' + proof, 600) } });
+    return new Response(null, { status: 302, headers: { location: u.href, 'cache-control': 'no-store', 'set-cookie': setCookie(req, 'neenpaint_g', [state, proof, /^[a-f0-9]{16}$/.test(q.get('i') || '') ? q.get('i') : ''].join('.'), 600) } });
   },
   'GET google-back': async ({ req, q, me }) => {
     const back = (why, extra) => { const h = new Headers({ location: APP + '/' + (why ? '?signin=' + why : ''), 'cache-control': 'no-store' }); h.append('set-cookie', setCookie(req, 'neenpaint_g', '', 0)); if (extra) h.append('set-cookie', extra); return new Response(null, { status: 302, headers: h }); };
-    const [state, proof] = (cookie(req, 'neenpaint_g') || '').split('.'); if (!state || state !== q.get('state') || !q.get('code')) return back('failed');
+    const [state, proof, code] = (cookie(req, 'neenpaint_g') || '').split('.'); if (!state || state !== q.get('state') || !q.get('code')) return back('failed');
     const r = await fetch('https://oauth2.googleapis.com/token', { method: 'POST', body: new URLSearchParams({ code: q.get('code'), client_id: G_ID, client_secret: G_SECRET, redirect_uri: APP + '/api/google-back', grant_type: 'authorization_code', code_verifier: proof }) });
     if (!r.ok) { console.error('google token', r.status); return back('failed'); }
     const c = JSON.parse(Buffer.from((await r.json()).id_token.split('.')[1], 'base64url')); // straight from Google over https
@@ -89,6 +92,7 @@ const routes = {
     let [u] = await sql`select id from users where google = ${c.sub}`;
     if (me) { if (u && u.id !== me.id) return back('used'); await sql`update users set google = ${c.sub} where id = ${me.id}`; return back('linked'); }
     const isNew = !u; for (let i = 0; !u && i < 5; i++) [u] = await sql`insert into users (id, username, google) values (${rnd()}, ${'unicorn' + (1000 + randomBytes(4).readUInt32BE() % 9e6)}, ${c.sub}) on conflict do nothing returning id`;
+    if (isNew && u) await invited(code, u.id);
     return u ? back(isNew ? 'new' : '', await start(req, u.id)) : back('failed');
   },
 
@@ -118,12 +122,17 @@ const routes = {
     if (name) await sql`update posts set title = ${name} where user_id = ${me.id} and item = ${id} and title <> ${name}`; // one name everywhere
     await wipe((await sql`delete from files where user_id = ${me.id} and item = ${id} and ver <> ${ver} returning key`).map(r => r.key)); return json({});
   },
-  'DELETE item+': async ({ q, me }) => { const id = okId(q.get('id')); await sql`delete from items where user_id = ${me.id} and id = ${id}`; await wipe((await sql`delete from files where user_id = ${me.id} and item = ${id} returning key`).map(r => r.key)); return json({}); },
+  'DELETE item+': async ({ q, me }) => { const id = okId(q.get('id')); await sql`delete from items where user_id = ${me.id} and id = ${id}`; const posted = await sql`delete from posts where user_id = ${me.id} and item = ${id} returning key`; await wipe([...posted, ...await sql`delete from files where user_id = ${me.id} and item = ${id} returning key`].map(r => r.key)); return json({}); },
 
   // ---------- friends: both people have to agree ----------
   'GET friends+': async ({ me }) => {
     const rows = await sql`select u.username as name, f.ok, f.from_id = ${me.id} as mine from friends f join users u on u.id = case when f.from_id = ${me.id} then f.to_id else f.from_id end where f.from_id = ${me.id} or f.to_id = ${me.id} order by u.username`;
     return json({ friends: rows.filter(r => r.ok).map(r => r.name), asks: rows.filter(r => !r.ok && !r.mine).map(r => r.name) });
+  },
+  'GET find+': async ({ q, me }) => { // look people up by username
+    const s = String(q.get('name') ?? '').toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 20); if (s.length < 2) no(400, 'type at least 2 characters'); await limit('find:' + me.id, 200, 60);
+    const rows = await sql`select u.username as name, f.ok, f.from_id = ${me.id} as mine from users u left join friends f on (f.from_id = ${me.id} and f.to_id = u.id) or (f.to_id = ${me.id} and f.from_id = u.id) where u.id <> ${me.id} and strpos(u.username, ${s}) > 0 order by strpos(u.username, ${s}), length(u.username), u.username limit 10`;
+    return json({ people: rows.map(r => ({ name: r.name, friend: r.ok === null ? 'none' : r.ok ? 'friends' : r.mine ? 'sent' : 'asked' })) });
   },
   'POST friend+': async ({ req, me }) => { // on: ask, or accept if they asked first. off: cancel, decline or remove
     const d = await data(req), [u] = await sql`select id from users where username = ${String(d.name ?? '').toLowerCase().slice(0, 40)}`; if (!u) no(404, 'nobody has that username'); if (u.id === me.id) no(400, 'that\'s your own profile');

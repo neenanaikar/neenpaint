@@ -14,7 +14,8 @@ class Cloud {
   async init() { try { const j = await this.api('GET', 'me'); this.on = true; this.me = j.user; this.google = j.google; } catch (e) { this.on = !e.status || e.status >= 500; if (this.on) try { this.user = JSON.parse(localStorage.getItem('neenpaint-me')); } catch {} } }
   sees(x) { return !x.owner || x.owner === this.me?.id; } // someone else's account on a shared iPad stays out of sight
   dels(v) { const k = 'coloring-dels'; try { if (v) localStorage.setItem(k, JSON.stringify(v)); return JSON.parse(localStorage.getItem(k)) || []; } catch { return []; } }
-  forget(x) { if (x.owner && x.synced) { this.dels([...this.dels(), { id: x.id, owner: x.owner }]); this.sync(); } }
+  // Even one that never finished saving may have been posted, so the account is always told
+  forget(x) { if (x.owner) { this.dels([...this.dels(), { id: x.id, owner: x.owner }]); this.sync(); } }
 
   // The file behind a record that only the account has so far
   async file(id) {
