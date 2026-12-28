@@ -35,13 +35,13 @@ const local = req => /^(localhost|127\.0\.0\.1)$/.test(new URL(req.url).hostname
 const setCookie = (req, k, v, age) => `${k}=${v}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${age}${local(req) ? '' : '; Secure'}`;
 async function whoami(req) {
   const t = cookie(req, 'neenpaint'); if (!t) return null;
-  return (await sql`select u.id, u.username, u.admin, u.pass is not null as haspass, u.google is not null as hasgoogle from sessions s join users u on u.id = s.user_id where s.hash = ${sha(t)} and s.expires > now()`)[0] || null;
+  return (await sql`select u.id, u.username, u.bio, u.admin, u.pass is not null as haspass, u.google is not null as hasgoogle from sessions s join users u on u.id = s.user_id where s.hash = ${sha(t)} and s.expires > now()`)[0] || null;
 }
 async function start(req, id) { const t = rnd(32); await sql`insert into sessions values (${sha(t)}, ${id}, now() + ${DAYS} * interval '1 day')`; return setCookie(req, 'neenpaint', t, DAYS * 86400); }
 const makePw = async p => { const salt = rnd(16); return salt + ':' + (await hashPw(p, salt, 64)).toString('hex'); };
 const checkPw = async (p, saved) => { const [salt, h] = (saved || 'none:' + '0'.repeat(128)).split(':'), a = await hashPw(String(p ?? '').slice(0, 200), salt, 64); return timingSafeEqual(a, Buffer.from(h, 'hex')) && !!saved; };
 const taken = e => { if (e.code === '23505') no(409, 'that username is taken'); throw e; };
-const show = u => u && { id: u.id, username: u.username, admin: u.admin, password: u.haspass, google: u.hasgoogle };
+const show = u => u && { id: u.id, username: u.username, bio: u.bio || '', admin: u.admin, password: u.haspass, google: u.hasgoogle };
 const wipe = async keys => { if (keys.length) try { await del(keys); } catch (e) { console.error('blob delete failed', e.message); } };
 async function send(key, type, headers) { const f = await get(key, { access: 'private' }); if (f?.statusCode !== 200) no(404, 'not found'); return new Response(f.stream, { headers: { 'content-type': type, 'x-content-type-options': 'nosniff', ...headers } }); }
 
@@ -60,7 +60,8 @@ const routes = {
     await sql`delete from hits where key = ${'login:' + name}`; return json({ user: show(u) }, 200, { 'set-cookie': await start(req, u.id) });
   },
   'POST logout': async ({ req }) => { const t = cookie(req, 'neenpaint'); if (t) await sql`delete from sessions where hash = ${sha(t)}`; return json({}, 200, { 'set-cookie': setCookie(req, 'neenpaint', '', 0) }); },
-  'POST rename+': async ({ req, me }) => { const name = okName((await data(req)).username); try { await sql`update users set username = ${name} where id = ${me.id}`; } catch (e) { taken(e); } return json({ user: { ...show(me), username: name } }); },
+  'POST profile+': async ({ req, me }) => { const d = await data(req), name = okName(d.username), bio = text(d.bio, 160); try { await sql`update users set username = ${name}, bio = ${bio} where id = ${me.id}`; } catch (e) { taken(e); } return json({ user: { ...show(me), username: name, bio } }); },
+  'POST face+': async ({ req, me }) => { const [u] = await sql`update users set face = p.id from posts p where users.id = ${me.id} and p.id = ${okId((await data(req)).id)} and p.user_id = ${me.id} returning users.id`; if (!u) no(404, 'not found'); return json({}); },
   'POST leave+': async ({ req, me }) => { // delete the account and everything in it
     if (String((await data(req)).username) !== me.username) no(400, 'type your username to confirm');
     const keys = [...await sql`select key from files where user_id = ${me.id}`, ...await sql`select key from posts where user_id = ${me.id}`].map(r => r.key);
@@ -117,6 +118,13 @@ const routes = {
   'GET shared': async ({ q }) => {
     const before = Number(q.get('before')) || 9e12, rows = await sql`select p.id, p.title, p.thumb, u.username as by, (extract(epoch from p.created) * 1000)::float8 as at from posts p join users u on u.id = p.user_id where not p.hidden and p.created < to_timestamp(${before / 1000}) order by p.created desc limit ${PER_PAGE + 1}`;
     return json({ posts: rows.slice(0, PER_PAGE), more: rows.length > PER_PAGE });
+  },
+  'GET person': async ({ q }) => { // a public profile: only what they posted
+    const before = Number(q.get('before')) || 9e12, [u] = await sql`select u.id, u.username, u.bio, (extract(epoch from u.created) * 1000)::float8 as since, (select count(*)::int from posts where user_id = u.id and not hidden) as count,
+      coalesce((select thumb from posts where id = u.face and not hidden), (select thumb from posts where user_id = u.id and not hidden order by created desc limit 1)) as face from users u where u.username = ${String(q.get('name') ?? '').toLowerCase().slice(0, 40)}`;
+    if (!u) no(404, 'nobody has that username'); const { id, ...person } = u;
+    const rows = await sql`select id, title, thumb, ${u.username} as by, (extract(epoch from created) * 1000)::float8 as at from posts where user_id = ${id} and not hidden and created < to_timestamp(${before / 1000}) order by created desc limit ${PER_PAGE + 1}`;
+    return json({ person, posts: rows.slice(0, PER_PAGE), more: rows.length > PER_PAGE });
   },
   'GET picture': async ({ q, me }) => {
     const [p] = await sql`select key, hidden, user_id from posts where id = ${okId(q.get('id'))}`; if (!p || (p.hidden && !me?.admin)) no(404, 'not found');
