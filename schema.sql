@@ -65,3 +65,17 @@ create index if not exists friends_to on friends (to_id);
 -- The code in a person's invite link. Whoever makes an account from the link becomes their friend
 alter table users add column if not exists invite text not null default left(replace(gen_random_uuid()::text, '-', ''), 16);
 create unique index if not exists users_invite on users (invite);
+-- The template a post was colored from, when its owner lets others use it. Shown only while the post is up
+alter table posts add column if not exists page text;
+-- Set on a copy of someone else's template, so it is never offered again as the copier's own
+alter table items add column if not exists src text;
+-- Notifications: joined (from an invite link), ask (friend request), like, template (used one). Each is told once
+create table if not exists notes (
+  user_id text not null references users on delete cascade,
+  kind text not null check (kind in ('joined', 'ask', 'like', 'template')),
+  from_id text not null references users on delete cascade,
+  ref text not null default '',             -- the post liked or the template used
+  seen boolean not null default false,
+  created timestamptz not null default now(),
+  primary key (user_id, kind, from_id, ref)
+);

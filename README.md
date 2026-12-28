@@ -37,6 +37,8 @@ neenpaint does that conversion on your device with classical image processing: *
 - **saved gallery.** private to your account and synced across devices. saves on the device first, so a lost connection doesn't lose work.
 - **shared gallery.** public, and readable without an account. a picture appears there only when its owner posts it, and deleting the picture deletes the post. likes need an account, one per person per picture.
 - **names.** each picture has one name. renaming it also renames anything posted from it.
+- **find templates.** posting a picture can share its uncolored template too. anyone can color their own copy, and the owner is told. it stops being offered when the post is deleted.
+- **notifications.** the bell lists friend requests, likes, people who joined from your link and people who used your template.
 - **friends.** find someone by username and send a request. it only counts once they accept, or right away if they made their account from your invite link. the shared gallery has explore (everyone) and friends.
 - **profiles.** a picture, a username and everything that person has posted, with a link to share.
 

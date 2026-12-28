@@ -18,14 +18,14 @@ class Cloud {
   forget(x) { if (x.owner) { this.dels([...this.dels(), { id: x.id, owner: x.owner }]); this.sync(); } }
 
   // The file behind a record that only the account has so far
-  async file(id) {
-    const got = []; for (let i = 0, n = 1; i < n; i++) { const r = await fetch(`api/file?id=${id}&part=${i}`); if (!r.ok) throw Error('missing'); n = +r.headers.get('x-parts'); got.push(await r.arrayBuffer()); }
+  async file(id, path = 'file') {
+    const got = []; for (let i = 0, n = 1; i < n; i++) { const r = await fetch(`api/${path}?id=${id}&part=${i}`); if (!r.ok) throw Error('missing'); n = +r.headers.get('x-parts'); got.push(await r.arrayBuffer()); }
     return new Blob(got).arrayBuffer();
   }
   async push(kind, x, buf) {
     const MAX = 4e6, ver = newId('v'), parts = Math.ceil(buf.byteLength / MAX);
     for (let i = 0; i < parts; i++) await this.api('PUT', `file?id=${x.id}&ver=${ver}&part=${i}`, buf.slice(i * MAX, (i + 1) * MAX));
-    await this.api('PUT', 'item', { id: x.id, kind, name: x.name, page: x.page, gap: x.gap, guard: x.guard, hidden: x.hidden, at: x.at, thumb: x.thumb, ver, parts });
+    await this.api('PUT', 'item', { id: x.id, kind, name: x.name, page: x.page, gap: x.gap, guard: x.guard, hidden: x.hidden, at: x.at, thumb: x.thumb, src: x.src, ver, parts });
     await this.app.mark(kind, x.id, { synced: x.at });
   }
   // One sync at a time; asking during one runs another after it.

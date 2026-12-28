@@ -32,7 +32,7 @@ const cloud = new Cloud({
   isOpen: id => !!proj && (proj.id === id || proj.page === id),
   async mark(kind, id, set) { for (const x of [proj?.id === id && proj, mine.find(p => p.id === id)]) if (x) Object.assign(x, set); await tx('readwrite', (...s) => { const o = storeOf(kind)(...s), q = o.get(id); q.onsuccess = () => { if (q.result) o.put(Object.assign(q.result, set)); }; }); },
   async keep(kind, r) { // a record from the account; its file is fetched when first opened
-    if (kind === 'page') { const p = { id: r.id, name: r.name, gap: r.gap, hidden: r.hidden, at: r.at, thumb: r.thumb, owner: r.owner, synced: r.synced }, old = mine.find(m => m.id === r.id); if (old?.buf) p.buf = old.buf; mine = [...mine.filter(m => m.id !== r.id), p]; return tx('readwrite', (m, a, g) => { g.put(p); }); }
+    if (kind === 'page') { const p = { id: r.id, name: r.name, gap: r.gap, hidden: r.hidden, src: r.src, at: r.at, thumb: r.thumb, owner: r.owner, synced: r.synced }, old = mine.find(m => m.id === r.id); if (old?.buf) p.buf = old.buf; mine = [...mine.filter(m => m.id !== r.id), p]; return tx('readwrite', (m, a, g) => { g.put(p); }); }
     return tx('readwrite', (m, a) => { m.put({ id: r.id, name: r.name, page: r.page, guard: r.guard, at: r.at, thumb: r.thumb, owner: r.owner, synced: r.synced }); a.delete(r.id); });
   },
   async remove(kind, id) { if (kind === 'page') mine = mine.filter(m => m.id !== id); await tx('readwrite', (m, a, g) => { if (kind === 'page') g.delete(id); else { m.delete(id); a.delete(id); } }); },
@@ -74,8 +74,28 @@ function kept(thumb, name, go, remove, share, rename) {
 const fresh = page => open({ id: newId('p'), page, guard: true, owner: cloud.me?.id }, true);
 // Pictures already colored from an upload still need its lines, so it is only hidden then.
 const dropPage = async p => { const used = (await list()).some(m => m.page === p.id); if (used) { p.hidden = true; p.at = Date.now(); } else mine = mine.filter(m => m !== p); try { await tx('readwrite', (m, a, g) => { used ? g.put(p) : g.delete(p.id); }); } catch {} used ? cloud.sync() : cloud.forget(p); };
+// Other people's templates: a copy goes into your own, and coloring starts on it
+let tpls = [];
+async function templates(more) {
+  if (!cloud.on || !cloud.me) return; try { const j = await cloud.api('GET', 'templates' + (more ? '?before=' + tpls.at(-1).at : '')); tpls = more ? [...tpls, ...j.templates] : j.templates; $('tplMore').hidden = !j.more; $('tplNote').textContent = tpls.length ? '' : 'nothing here yet'; } catch (x) { $('tplNote').textContent = x.message; }
+  paintTpls();
+}
+function paintTpls() {
+  $('tpls').replaceChildren(...tpls.map(t => { const li = document.createElement('li'); li.innerHTML = '<button class="card"><img alt=""><span></span></button>'; li.querySelector('img').src = t.thumb; li.querySelector('span').textContent = t.name; li.children[0].onclick = () => use(t); const foot = document.createElement('div'), b = document.createElement('button'), got = mine.some(p => p.src === t.src && !p.hidden && cloud.sees(p)); foot.className = 'foot'; b.textContent = got ? 'saved' : 'save'; b.disabled = got; b.ariaLabel = `${b.textContent} ${t.name}`; b.onclick = () => use(t, true); foot.append(by(t.by), b); li.append(foot); return li; }));
+}
+$('tplMore').onclick = () => templates(true);
+let taking = false;
+async function use(t, later) {
+  if (taking) return; taking = true; $('gallery').classList.add('busy');
+  try {
+    let p = mine.find(p => p.src === t.src && cloud.sees(p));
+    if (!p) { const buf = await cloud.file(t.id, 'template').catch(() => { throw Error('that template couldn\'t be loaded'); }); p = { ...await cloud.api('POST', 'use', { id: t.id }), id: newId('u'), owner: cloud.me.id, buf, at: Date.now() }; mine.push(p); }
+    else if (p.hidden) Object.assign(p, { hidden: false, at: Date.now() });
+    try { await tx('readwrite', (m, a, g) => { g.put(p); }); } catch {} if (!later) await fresh(p.id); await cards(); paintTpls(); cloud.sync();
+  } catch (x) { oops(x.message); } finally { taking = false; $('gallery').classList.remove('busy'); }
+}
 async function gallery() {
-  await save(); const left = !!proj; proj = null; $('editor').hidden = true; $('gallery').hidden = false; await cards(); if (left) cloud.sync();
+  await save(); const left = !!proj; proj = null; $('editor').hidden = true; $('gallery').hidden = false; await cards(); if (greet && cloud.me) tour(); if (left) cloud.sync();
 }
 // Redraws the lists only, so a sync finishing never closes a picture
 async function cards() {
@@ -117,7 +137,7 @@ async function load(m, isNew, wanted) {
   if (!isNew) { try { img = await picture(new Blob([await getArt(m.id)], { type: 'image/png' })); } catch { oops("That picture couldn't be opened."); return; } }
   if (!wanted()) return; // another picture was tapped meanwhile
   proj = { id: m.id, name: m.name, page: m.page, guard: m.guard !== false, owner: m.owner, synced: m.synced }; dirty = false;
-  $('gallery').hidden = true; $('editor').hidden = false; $('title').textContent = nameOf(proj); $('modes').hidden = !page; E.load(sheetC, page?.gap || 0, img); sheet.style.width = W + 'px'; sheet.style.height = H + 'px'; fit(); ui();
+  guide.stop(); $('gallery').hidden = true; $('editor').hidden = false; $('title').textContent = nameOf(proj); $('modes').hidden = !page; E.load(sheetC, page?.gap || 0, img); sheet.style.width = W + 'px'; sheet.style.height = H + 'px'; fit(); ui();
 }
 
 // ---------- controls ----------
@@ -163,7 +183,7 @@ let outBlob = null, outUrl = ''; // On an ordinary website the browser's own sha
 const canShare = navigator.maxTouchPoints > 1 && !!navigator.canShare?.({ files: [new File([''], 'a.png', { type: 'image/png' })] }); // iPad's share sheet: photos, messages, X...
 const web = { async save({ filename, data }) { const f = new File([data], filename, { type: 'image/png' }); if (canShare) { try { await navigator.share({ files: [f] }); } catch (e) { if (e.name !== 'AbortError') throw e; } } else { const a = document.createElement('a'); a.href = outUrl; a.download = filename; a.click(); } } };
 const dl = window.claude?.use ? claude.use('downloads').catch(() => null) : Promise.resolve(web); dl.then(d => { $('download').hidden = !d; if (d === web && canShare) $('download').textContent = 'share'; });
-$('save').onclick = async () => { save(); const c = E.flat(); outBlob = await new Promise(r => c.toBlob(r)); c.width = 0; if (!outBlob) return oops("The picture couldn't be made. Try again."); URL.revokeObjectURL(outUrl); $('outImg').src = outUrl = URL.createObjectURL(outBlob); $('shareBox').hidden = !cloud.on; $('shareT').value = nameOf(proj); $('out').showModal(); };
+$('save').onclick = async () => { save(); const c = E.flat(); outBlob = await new Promise(r => c.toBlob(r)); c.width = 0; if (!outBlob) return oops("The picture couldn't be made. Try again."); URL.revokeObjectURL(outUrl); $('outImg').src = outUrl = URL.createObjectURL(outBlob); $('shareBox').hidden = !cloud.on; $('shareTplBox').hidden = !ownPage(); $('shareT').value = nameOf(proj); $('out').showModal(); };
 $('download').onclick = async () => { const d = await dl; try { await d.save({ filename: 'neenpaint.png', data: outBlob }); } catch { oops('Not saved.'); } }; $('closeOut').onclick = () => $('out').close();
 
 // ---------- page position ----------
@@ -220,7 +240,7 @@ for (const n of ['touchstart', 'touchmove']) stage.addEventListener(n, e => e.pr
 const locked = () => cloud.on && !cloud.me;
 function account() {
   $('mineAll').hidden = locked();
-  const u = cloud.me; $('nav').hidden = !cloud.on || tab === 'land'; $('acct').hidden = !cloud.on; const n = u ? mates.asks.length : 0, name = document.createElement('span'); name.textContent = u ? u.username : 'log in'; $('acct').innerHTML = n ? '<svg viewBox="0 0 24 24" role="img" aria-label="friend request waiting"><path d="M4 18V16L6 14V9A6 6 0 0 1 18 9V14L20 16V18ZM9.5 21H14.5"/></svg>' : ''; $('acct').append(name);
+  const u = cloud.me; $('nav').hidden = !cloud.on || tab === 'land'; $('acct').hidden = !cloud.on; $('acct').textContent = u ? u.username : 'log in'; $('bell').hidden = !cloud.on || !u; const n = notes.filter(x => !x.seen).length; $('bell').classList.toggle('new', !!n); $('bell').ariaLabel = n ? `notifications, ${n} new` : 'notifications';
   $('saved').hidden = !cloud.on; $('saved').textContent = cloud.state;
   $('where').textContent = u ? 'private to your account' : 'saved on this device';
 }
@@ -231,12 +251,12 @@ let joining = false, then = null;
 function signIn(join, after) { joining = join; then = after || null; $('inH').textContent = join ? 'make an account' : 'log in'; $('inGo').textContent = join ? 'make my account' : 'log in'; $('inSwap').textContent = join ? 'i have an account' : 'i am new here'; $('inMailBox').hidden = !join; $('inPass').autocomplete = join ? 'new-password' : 'current-password'; $('inG').hidden = !cloud.google; const from = join && invite(); $('inPal').hidden = !from; $('inPal').textContent = from ? `you'll be friends with ${from.name}` : ''; if (cloud.google) $('inG').href = cloud.google + (from ? '?i=' + from.code : ''); say('inErr', '');
   if (tab === 'land') return $('landForm').append($('inForm')); $('in').append($('inForm')); if (!$('in').open) $('in').showModal(); }
 $('inSwap').onclick = () => signIn(!joining, then); $('inNo').onclick = () => $('in').close();
-$('inForm').onsubmit = async e => { e.preventDefault(); $('inGo').disabled = true; try { cloud.me = (await cloud.api('POST', joining ? 'join' : 'login', { username: $('inName').value, password: $('inPass').value, ...(joining ? { email: $('inMail').value, invite: invite()?.code } : {}) })).user; $('inPass').value = $('inMail').value = ''; invite(null); $('in').close(); if (proj) proj.owner ||= cloud.me.id; if (tab === 'land') show('mine'); account(); pals(); await cards(); const next = then; then = null; if (next) { await next(); shared(); } else if (!proj) joining ? visit(cloud.me.username) : show('mine'); cloud.sync(); } catch (x) { say('inErr', x.message); } finally { $('inGo').disabled = false; } };
+$('inForm').onsubmit = async e => { e.preventDefault(); $('inGo').disabled = true; try { cloud.me = (await cloud.api('POST', joining ? 'join' : 'login', { username: $('inName').value, password: $('inPass').value, ...(joining ? { email: $('inMail').value, invite: invite()?.code } : {}) })).user; $('inPass').value = $('inMail').value = ''; invite(null); $('in').close(); if (proj) proj.owner ||= cloud.me.id; if (tab === 'land') show('mine'); account(); pals(); news(); await cards(); const next = then; then = null; if (next) { await next(); shared(); } else if (!proj) show('mine'); if (joining) { greet = true; if (!proj) tour(); } cloud.sync(); } catch (x) { say('inErr', x.message); } finally { $('inGo').disabled = false; } };
 $('acct').onclick = () => cloud.me ? visit(cloud.me.username) : signIn(!!invite());
 const editMe = () => { $('meName').value = cloud.me.username; $('meMail').value = cloud.me.email || ''; $('meG').hidden = !cloud.google || cloud.me.google; if (cloud.google) $('meG').href = cloud.google; $('meTip').textContent = cloud.me.google ? 'google connected' : ''; say('meErr', ''); $('me').showModal(); };
 $('meNo').onclick = () => $('me').close();
 $('meForm').onsubmit = async e => { e.preventDefault(); try { cloud.me = (await cloud.api('POST', 'profile', { username: $('meName').value, email: $('meMail').value })).user; who = cloud.me.username; account(); $('me').close(); shared(); } catch (x) { say('meErr', x.message); } };
-const bye = async () => { cloud.me = null; mates = { friends: [], asks: [] }; found = []; $('findT').value = ''; say('findNote', ''); pick(false); posts = []; $('all').replaceChildren(); $('allNote').textContent = 'loading…'; cloud.state = ''; $('me').close(); account(); await gallery(); show('land'); };
+const bye = async () => { cloud.me = null; mates = { friends: [] }; notes = []; tpls = []; $('tpls').replaceChildren(); found = []; $('findT').value = ''; say('findNote', ''); pick(false); posts = []; $('all').replaceChildren(); $('allNote').textContent = 'loading…'; cloud.state = ''; $('me').close(); account(); await gallery(); show('land'); };
 $('meOut').onclick = async () => { await cloud.sync(); try { await cloud.api('POST', 'logout'); await bye(); } catch (x) { say('meErr', x.message); } };
 $('meDel').onclick = async () => {
   if (!await ask('delete your account?', 'your account, saved pictures and shared posts will be deleted. this can\'t be undone.', 'delete account')) return;
@@ -247,10 +267,20 @@ $('meDel').onclick = async () => {
 let tab = 'mine', posts = [], look = null, asked = 0;
 function show(t) {
   if (t === 'mine' && locked()) t = 'land'; // no account yet: the landing page is where you make one
-  tab = t; const land = t === 'land'; $('gallery').classList.toggle('landing', land); $('land').hidden = !land; $('nav').hidden = land || !cloud.on; if (land) signIn(true);
+  if (!touring) guide.stop(); tab = t; const land = t === 'land'; $('gallery').classList.toggle('landing', land); $('gallery').classList.toggle('about', t === 'about'); $('land').hidden = !land; $('nav').hidden = land || !cloud.on; if (land) signIn(true);
   for (const [k, btn, box] of [['mine', 'tabMine', 'myStuff'], ['all', 'tabAll', 'allWrap'], ['about', 'tabAbout', 'aboutWrap'], ['who', '', 'whoWrap']]) { if (btn) $(btn).ariaPressed = t === k; $(box).hidden = t !== k; }
-  $('gallery').scrollTop = 0; if (t === 'all' && !onlyPals) pals(); if (t === 'all' || t === 'who') shared();
+  $('gallery').scrollTop = 0; news(); if (t === 'mine') templates(); if (t === 'all' && !onlyPals) pals(); if (t === 'all' || t === 'who') shared();
 }
+// ---------- the guide: once after an account is made, and again from the about page ----------
+const guide = new Guide($('gallery'), $('hero')); let greet = false, touring = false;
+const turnTo = t => { if (tab !== t) { touring = true; show(t); touring = false; } };
+const tour = from => { greet = false; guide.start([
+  { go: () => turnTo('mine'), at: () => $('upload'), say: 'upload a line drawing here and color it.' },
+  { go: () => turnTo('mine'), at: () => $('tplWrap').querySelector('h2'), say: 'templates other people shared. tap one to color it, or save it for later.' },
+  { at: () => $('tabAll'), say: 'pictures people posted are in the shared gallery.' },
+  { at: () => $('bell'), say: 'friend requests, likes and people using your templates show up here.' },
+], from); };
+$('petGo').innerHTML = UNICORN; $('petGo').onclick = $('tourGo').onclick = () => cloud.me ? tour($('petGo')) : signIn(true);
 $('toAll').onclick = () => show('all'); $('toAbout').onclick = $('tabAbout').onclick = () => show('about'); $('tabMine').onclick = () => show('mine'); $('tabAll').onclick = () => show('all');
 const by = (name, more = '') => { const b = document.createElement('button'); b.className = 'by'; b.textContent = 'by ' + name + more; b.onclick = () => visit(name); return b; };
 // A picture can show two hearts at once, on its card and in the big view, so both are repainted
@@ -264,14 +294,26 @@ async function like(p, on) {
 }
 const post = (p, review) => { const li = document.createElement('li'); li.innerHTML = '<button class="card"><img alt=""><span></span></button>'; li.querySelector('img').src = p.thumb; li.querySelector('span').textContent = p.title; const foot = document.createElement('div'); foot.className = 'foot'; foot.append(tab === 'who' ? document.createElement('i') : by(p.by, review ? ` · reported ${p.reports}x` : '')); if (!review) foot.append(heart(p)); li.append(foot); li.children[0].onclick = () => see(p, review); return li; };
 // ---------- friends: both people have to agree ----------
-let mates = { friends: [], asks: [] }, found = [], onlyPals = false;
+let mates = { friends: [] }, notes = [], found = [], onlyPals = false;
 async function pals() { if (!cloud.on || !cloud.me) return paintPals(); const id = cloud.me.id; try { const m = await cloud.api('GET', 'friends'); if (cloud.me?.id === id) mates = m; } catch {} paintPals(); }
 function paintPals() {
-  account(); // a bell shows next to the name while a request is waiting
-  $('asks').replaceChildren(...mates.asks.map(name => { const li = document.createElement('li'), b = (s, on) => { const x = document.createElement('button'); x.textContent = s; x.ariaLabel = `${s} ${name}`; x.onclick = () => befriend(name, on); return x; }, a = b('accept', true); a.className = 'hot'; const p = by(name); p.textContent = name; li.append(p, a, b('decline', false)); return li; }));
-  $('askBox').hidden = !mates.asks.length || tab !== 'who' || who !== cloud.me?.username; $('palH').hidden = !mates.friends.length;
+  $('palH').hidden = !mates.friends.length;
   $('palList').replaceChildren(...mates.friends.map(name => { const p = by(name); p.textContent = name; return p; }));
 }
+// ---------- notifications: kept, and marked as seen when the list is opened ----------
+async function news() { if (!cloud.on || !cloud.me) return; const id = cloud.me.id; try { const j = await cloud.api('GET', 'notes'); if (cloud.me?.id === id) notes = j.notes; } catch {} account(); if ($('notes').open) paintNotes(); }
+const ago = t => { const m = Math.max(0, Date.now() - t) / 6e4; return m < 1 ? 'now' : m < 60 ? `${m | 0}m` : m < 1440 ? `${m / 60 | 0}h` : `${m / 1440 | 0}d`; };
+function paintNotes() {
+  $('newsNote').textContent = notes.length ? '' : 'nothing here yet';
+  $('news').replaceChildren(...notes.map(x => {
+    const li = document.createElement('li'), p = by(x.name), s = document.createElement('span'), t = document.createElement('small'), of = x.title ? ` "${x.title}"` : ''; li.classList.toggle('new', !x.seen); p.textContent = x.name; t.textContent = ago(x.at);
+    s.textContent = { joined: 'joined from your link. you\'re friends', ask: x.friend === 'asked' ? 'wants to be friends' : x.friend === 'friends' ? 'sent a friend request. you\'re friends' : 'sent a friend request', like: 'liked your picture' + of, template: 'used your template' + of }[x.kind]; li.append(p, s, t);
+    if (x.kind === 'ask' && x.friend === 'asked') { const d = document.createElement('div'); for (const [w, on] of [['accept', true], ['decline', false]]) { const b = document.createElement('button'); b.textContent = w; b.ariaLabel = `${w} ${x.name}`; if (on) b.className = 'hot'; b.onclick = () => befriend(x.name, on); d.append(b); } li.append(d); }
+    return li;
+  }));
+}
+$('bell').onclick = async () => { paintNotes(); $('notes').showModal(); await news(); if (notes.some(x => !x.seen)) { try { await cloud.api('POST', 'seen'); } catch { return; } } notes = notes.map(x => ({ ...x, seen: true })); account(); };
+$('notesNo').onclick = () => $('notes').close();
 function paintFound() {
   $('found').replaceChildren(...found.map(p => {
     const li = document.createElement('li'), n = by(p.name), can = p.friend === 'none' || p.friend === 'asked', b = document.createElement(can ? 'button' : 'span'); n.textContent = p.name;
@@ -283,10 +325,10 @@ function pick(f) { onlyPals = f; $('pickAll').ariaPressed = !f; $('pickPals').ar
 $('pickAll').onclick = () => { pick(false); shared(); };
 $('pickPals').onclick = () => { const go = () => { pick(true); return shared(); }; cloud.me ? go() : signIn(true, go); };
 async function befriend(name, on) {
-  const bs = document.querySelectorAll('#whoPal button,#asks button,#found button'); bs.forEach(b => { b.disabled = true; });
+  const bs = document.querySelectorAll('#whoPal button,#news button,#found button'); bs.forEach(b => { b.disabled = true; });
   try {
-    const s = (await cloud.api('POST', 'friend', { name, on })).friend, rest = l => l.filter(x => x !== name); mates = { asks: rest(mates.asks), friends: s === 'friends' ? [...rest(mates.friends), name].sort() : rest(mates.friends) };
-    for (const p of found) if (p.name === name) p.friend = s; paintFound(); paintPals(); if (tab === 'who' && who === name) { paintPal(s, false); standing(s); } else if (tab === 'all' && onlyPals) { pick(true); await shared(); }
+    const s = (await cloud.api('POST', 'friend', { name, on })).friend, rest = l => l.filter(x => x !== name); mates = { friends: s === 'friends' ? [...rest(mates.friends), name].sort() : rest(mates.friends) };
+    for (const p of found) if (p.name === name) p.friend = s; for (const x of notes) if (x.kind === 'ask' && x.name === name) x.friend = s; paintFound(); paintPals(); paintNotes(); if (tab === 'who' && who === name) { paintPal(s, false); standing(s); } else if (tab === 'all' && onlyPals) { pick(true); await shared(); }
   } catch (x) { oops(x.message); pals(); if (tab === 'who') person(); } finally { bs.forEach(b => { b.disabled = false; }); }
 }
 const standing = s => { $('whoInfo').textContent = [{ friends: 'friends', sent: 'friend request sent', asked: 'wants to be friends' }[s], theirs.length ? '' : 'nothing shared yet'].filter(Boolean).join(' · '); };
@@ -298,7 +340,7 @@ $('palOn').onclick = () => { const name = who, go = () => befriend(name, true); 
 $('palOff').onclick = async () => { const name = who; if ($('palOff').dataset.is === 'friends' && !await ask('remove friend?', `${name} will be removed from your friends, and you from theirs.`, 'remove')) return; befriend(name, false); };
 // ---------- profiles ----------
 let who = '', theirs = [];
-function visit(name) { who = name; theirs = []; $('view').close(); $('whoAll').replaceChildren(); $('whoUp').disabled = $('whoMore').hidden = $('whoMine').hidden = $('whoPal').hidden = true; $('whoPic').src = 'art/icon-180.png'; $('whoName').textContent = name; $('whoInfo').textContent = 'loading…'; show('who'); paintPals(); if (name === cloud.me?.username) pals(); $('gallery').scrollTop = 0; }
+function visit(name) { who = name; theirs = []; $('view').close(); $('notes').close(); $('whoAll').replaceChildren(); $('whoUp').disabled = $('whoMore').hidden = $('whoMine').hidden = $('whoPal').hidden = true; $('whoPic').src = 'art/icon-180.png'; $('whoName').textContent = name; $('whoInfo').textContent = 'loading…'; show('who'); $('gallery').scrollTop = 0; }
 async function person(more) {
   const n = ++asked; try {
     const j = await cloud.api('GET', 'person?name=' + encodeURIComponent(who) + (more ? '&before=' + theirs.at(-1).at : '')); if (n !== asked) return; const p = j.person, own = cloud.me?.username === p.username; theirs = more ? [...theirs, ...j.posts] : j.posts;
@@ -329,22 +371,25 @@ async function shared(more) {
   } catch (x) { if (n === asked) $('allNote').textContent = 'the shared gallery couldn\'t load: ' + x.message; }
 }
 $('more').onclick = () => shared(true);
-function see(p, review) { const own = cloud.me?.username === p.by; look = p; $('viewImg').src = p.thumb; const i = new Image(); i.onload = () => { if (look === p) $('viewImg').src = i.src; }; i.src = 'api/picture?id=' + p.id; $('viewImg').alt = p.title; $('viewT').textContent = p.title; $('viewLike').replaceChildren(...(review ? [] : [heart(p)])); $('viewBy').textContent = 'by ' + p.by; $('viewBy').onclick = () => visit(p.by); $('viewRep').hidden = own || !!review; $('viewKeep').hidden = !review; $('viewDel').hidden = !own && !cloud.me?.admin; for (const [k, s] of [['viewRep', 'report'], ['viewDel', 'delete']]) { $(k).textContent = s; delete $(k).dataset.sure; } $('view').showModal(); }
+function see(p, review) { const own = cloud.me?.username === p.by; look = p; $('viewImg').src = p.thumb; const i = new Image(); i.onload = () => { if (look === p) $('viewImg').src = i.src; }; i.src = 'api/picture?id=' + p.id; $('viewImg').alt = p.title; $('viewT').textContent = p.title; $('viewLike').replaceChildren(...(review ? [] : [heart(p)])); $('viewBy').textContent = 'by ' + p.by; $('viewBy').onclick = () => visit(p.by); $('viewTpl').hidden = own || !!review || !p.src; $('viewRep').hidden = own || !!review; $('viewKeep').hidden = !review; $('viewDel').hidden = !own && !cloud.me?.admin; for (const [k, s] of [['viewRep', 'report'], ['viewDel', 'delete']]) { $(k).textContent = s; delete $(k).dataset.sure; } $('view').showModal(); }
 const twice = (id, ask, go) => { $(id).onclick = async () => { const b = $(id); if (!b.dataset.sure && ask) { b.dataset.sure = 1; b.textContent = ask; return; } try { if (await go() === false) return; $('view').close(); shared(); } catch (x) { oops(x.message); } }; };
 twice('viewRep', 'report this picture?', async () => { await cloud.api('POST', 'report', { id: look.id }); }); twice('viewDel', '', async () => { if (!await ask('delete this post?', 'this can\'t be undone.', 'delete')) return false; await cloud.api('DELETE', 'share?id=' + look.id); }); twice('viewKeep', '', () => cloud.api('POST', 'keep', { id: look.id })); $('viewNo').onclick = () => $('view').close();
+$('viewTpl').onclick = () => { const t = look, go = () => use(t); $('view').close(); cloud.me ? go() : signIn(true, go); };
 const painted = () => { const c = mk(64, 64), x = c.getContext('2d'); x.drawImage(E.base, 0, 0, 64, 64); return x.getImageData(0, 0, 64, 64).data.some((v, i) => i % 4 === 3 && v > 8); };
+// Only a template the person uploaded is theirs to share
+const ownPage = () => { const p = proj?.page && mine.find(p => p.id === proj.page); return !!p && !p.src; };
 async function share() {
   if (!cloud.me) return signIn(false, share); if (!painted()) return oops('this page has no color yet.', 'nothing to post');
   $('shareGo').disabled = true; try {
-    const k = Math.min(1, 1800 / Math.max(W, H)), big = E.flat(Math.round(W * k), Math.round(H * k)), th = Math.min(360 / W, 360 / H), img = await new Promise(r => big.toBlob(r, 'image/jpeg', .88)), head = new TextEncoder().encode(JSON.stringify({ item: proj.id, title: $('shareT').value.trim() || nameOf(proj), thumb: E.flat(Math.round(W * th), Math.round(H * th)).toDataURL('image/jpeg', .8) })), n = new DataView(new ArrayBuffer(4)); n.setUint32(0, head.length);
+    const k = Math.min(1, 1800 / Math.max(W, H)), big = E.flat(Math.round(W * k), Math.round(H * k)), th = Math.min(360 / W, 360 / H), img = await new Promise(r => big.toBlob(r, 'image/jpeg', .88)), head = new TextEncoder().encode(JSON.stringify({ item: proj.id, page: ownPage() && $('shareTpl').checked ? proj.page : null, title: $('shareT').value.trim() || nameOf(proj), thumb: E.flat(Math.round(W * th), Math.round(H * th)).toDataURL('image/jpeg', .8) })), n = new DataView(new ArrayBuffer(4)); n.setUint32(0, head.length);
     await cloud.api('POST', 'share', new Blob([n.buffer, head, img])); $('out').close(); await gallery(); show('all');
   } catch (x) { oops(x.message); } finally { $('shareGo').disabled = false; }
 }
 $('shareGo').onclick = share; $('shareT').onchange = () => { if (proj) setName(proj, $('shareT').value).catch(x => oops(x.message || 'the name was not saved')); };
 
 ui(); (async () => {
-  try { mine = await tx('readonly', (m, a, g) => g.getAll()); } catch {} await cloud.init(); account(); pals(); await gallery(); show('mine'); cloud.sync();
+  try { mine = await tx('readonly', (m, a, g) => g.getAll()); } catch {} await cloud.init(); account(); pals(); news(); await gallery(); show('mine'); cloud.sync();
   const link = new URLSearchParams(location.search), to = link.get('u'), code = link.get('i'); if (to && /^[a-f0-9]{16}$/.test(code) && !cloud.me) invite({ name: to.slice(0, 20), code }); if (to) { history.replaceState(null, '', location.pathname); visit(to); }
-  const back = new URLSearchParams(location.search).get('signin'); if (back) { history.replaceState(null, '', location.pathname); if (back === 'new') invite(null); if (back === 'new' && cloud.me) visit(cloud.me.username); else if (back !== 'linked') oops(back === 'used' ? 'that google account already has its own neenpaint account.' : 'google login failed. try again.'); }
+  const back = new URLSearchParams(location.search).get('signin'); if (back) { history.replaceState(null, '', location.pathname); if (back === 'new') invite(null); if (back === 'new' && cloud.me) tour(); else if (back !== 'linked') oops(back === 'used' ? 'that google account already has its own neenpaint account.' : 'google login failed. try again.'); }
 })();
 }
