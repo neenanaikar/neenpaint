@@ -48,3 +48,5 @@ create table if not exists likes (
   user_id text not null references users on delete cascade,
   primary key (post_id, user_id)
 );
+-- Which saved picture a post came from, so renaming one renames the other
+alter table posts add column if not exists item text;

@@ -24,7 +24,7 @@ async function data(req) { try { const o = JSON.parse(await body(req)); if (o &&
 const ip = req => (req.headers.get('x-forwarded-for') || 'local').split(',')[0].trim();
 async function limit(key, max, minutes) {
   const [{ n }] = await sql`select count(*)::int n from hits where key = ${key} and at > now() - ${minutes} * interval '1 minute'`;
-  if (n >= max) no(429, 'too many tries. wait a bit and try again');
+  if (n >= max) no(429, 'too many tries. try again later');
   await sql`insert into hits (key) values (${key})`;
   if (Math.random() < .02) await sql`delete from hits where at < now() - interval '2 days'`;
 }
@@ -84,8 +84,8 @@ const routes = {
     if (c.aud !== G_ID || !c.sub || !/^(https:\/\/)?accounts\.google\.com$/.test(c.iss) || c.exp * 1000 < Date.now()) return back('failed');
     let [u] = await sql`select id from users where google = ${c.sub}`;
     if (me) { if (u && u.id !== me.id) return back('used'); await sql`update users set google = ${c.sub} where id = ${me.id}`; return back('linked'); }
-    for (let i = 0; !u && i < 5; i++) [u] = await sql`insert into users (id, username, google) values (${rnd()}, ${'unicorn' + (1000 + randomBytes(4).readUInt32BE() % 9e6)}, ${c.sub}) on conflict do nothing returning id`;
-    return u ? back('', await start(req, u.id)) : back('failed');
+    const isNew = !u; for (let i = 0; !u && i < 5; i++) [u] = await sql`insert into users (id, username, google) values (${rnd()}, ${'unicorn' + (1000 + randomBytes(4).readUInt32BE() % 9e6)}, ${c.sub}) on conflict do nothing returning id`;
+    return u ? back(isNew ? 'new' : '', await start(req, u.id)) : back('failed');
   },
 
   // ---------- saved gallery, private to its owner ----------
@@ -98,7 +98,7 @@ const routes = {
   'PUT file+': async ({ req, q, me }) => {
     const id = okId(q.get('id')), ver = okId(q.get('ver')), part = Math.min(9, Math.max(0, q.get('part') | 0)), b = await body(req, PART);
     if (!part && b.readUInt32BE(0) !== 0x89504e47) no(400, 'not a picture');
-    const [{ used }] = await sql`select coalesce(sum(bytes), 0)::float8 used from files where user_id = ${me.id}`; if (used + b.length > SPACE) no(507, 'your account is full. delete a few pictures to make room');
+    const [{ used }] = await sql`select coalesce(sum(bytes), 0)::float8 used from files where user_id = ${me.id}`; if (used + b.length > SPACE) no(507, 'your account is full');
     await limit('file:' + me.id, 300, 1440); const key = `saved/${me.id}/${id}/${ver}-${part}`;
     await sql`insert into files values (${key}, ${me.id}, ${id}, ${ver}, ${b.length}) on conflict (key) do update set bytes = excluded.bytes`.catch(e => { if (e.code === '23503') no(401, 'log in first'); throw e; });
     await put(key, b, { access: 'private', contentType: 'image/png', addRandomSuffix: false, allowOverwrite: true });
@@ -106,11 +106,12 @@ const routes = {
   },
   'PUT item+': async ({ req, me }) => { // files first, then this makes them current
     const d = await data(req), id = okId(d.id), ver = okId(d.ver), kind = d.kind === 'page' ? 'page' : 'picture', parts = Math.min(10, Math.max(1, d.parts | 0)), at = Number.isSafeInteger(d.at) && d.at > 0 ? d.at : no(400, 'bad date'), thumb = okThumb(d.thumb);
-    const page = d.page ? okId(d.page) : '', name = text(d.name, 40), gap = Math.min(40, Math.max(0, d.gap | 0));
-    const [{ n }] = await sql`select count(*)::int n from items where user_id = ${me.id} and id <> ${id}`; if (n >= ITEMS) no(507, 'your account is full. delete a few pictures to make room');
+    const page = d.page ? okId(d.page) : '', name = text(d.name, 60), gap = Math.min(40, Math.max(0, d.gap | 0));
+    const [{ n }] = await sql`select count(*)::int n from items where user_id = ${me.id} and id <> ${id}`; if (n >= ITEMS) no(507, 'your account is full');
     const [{ f }] = await sql`select count(*)::int f from files where user_id = ${me.id} and item = ${id} and ver = ${ver}`; if (f < parts) no(400, 'the picture did not finish uploading');
     await sql`insert into items (user_id, id, kind, name, page, gap, guard, hidden, at, thumb, ver, parts) values (${me.id}, ${id}, ${kind}, ${name}, ${page}, ${gap}, ${d.guard !== false}, ${!!d.hidden}, ${at}, ${thumb}, ${ver}, ${parts})
       on conflict (user_id, id) do update set name = excluded.name, page = excluded.page, gap = excluded.gap, guard = excluded.guard, hidden = excluded.hidden, at = excluded.at, thumb = excluded.thumb, ver = excluded.ver, parts = excluded.parts`;
+    if (name) await sql`update posts set title = ${name} where user_id = ${me.id} and item = ${id} and title <> ${name}`; // one name everywhere
     await wipe((await sql`delete from files where user_id = ${me.id} and item = ${id} and ver <> ${ver} returning key`).map(r => r.key)); return json({});
   },
   'DELETE item+': async ({ q, me }) => { const id = okId(q.get('id')); await sql`delete from items where user_id = ${me.id} and id = ${id}`; await wipe((await sql`delete from files where user_id = ${me.id} and item = ${id} returning key`).map(r => r.key)); return json({}); },
@@ -136,7 +137,7 @@ const routes = {
     const img = b.subarray(4 + n), thumb = okThumb(d.thumb), title = text(d.title, 60) || 'untitled'; if (img[0] !== 0xff || img[1] !== 0xd8 || img[2] !== 0xff) no(400, 'not a picture');
     await limit('share:' + me.id, 20, 1440); const id = rnd(8), key = `shared/${id}`;
     await put(key, img, { access: 'private', contentType: 'image/jpeg', addRandomSuffix: false });
-    await sql`insert into posts (id, user_id, title, thumb, key) values (${id}, ${me.id}, ${title}, ${thumb}, ${key})`; return json({ id });
+    await sql`insert into posts (id, user_id, title, thumb, key, item) values (${id}, ${me.id}, ${title}, ${thumb}, ${key}, ${d.item ? okId(d.item) : null})`; return json({ id });
   },
   'DELETE share+': async ({ q, me }) => { const [p] = await sql`delete from posts where id = ${okId(q.get('id'))} and (user_id = ${me.id} or ${me.admin}) returning key`; if (!p) no(404, 'not found'); await wipe([p.key]); return json({}); },
   'POST like+': async ({ req, me }) => { // one like per person per picture

@@ -86,7 +86,8 @@ const TOOLS = {
 };
 
 class Engine {
-  constructor(paint, lines) {
+  constructor(paint, lines, live) {
+    this.live = live || mk(1, 1); this.V = this.live.getContext('2d');
     this.paint = paint; this.lines = lines;
     this.base = mk(); this.stroke = mk(); this.mask = mk();
     this.P = paint.getContext('2d'); this.L = lines.getContext('2d');
@@ -120,41 +121,59 @@ class Engine {
     const c = mk(512, 512), x = c.getContext('2d'); x.fillStyle = color; x.fillRect(0, 0, 512, 512); x.globalCompositeOperation = 'destination-in'; x.drawImage(g, 0, 0);
     return this.S.createPattern(c, 'repeat');
   }
-  begin(x, y, pr, o) { // o: {tool, color, size, alpha, guard}
+  begin(x, y, pr, o) { // o: {tool, color, size, alpha, guard, view}
     const t = TOOLS[o.tool], s = this.cur = { ...o, t, x, y, mx: x, my: y, box: null, left: 0, w: o.size * pr };
     if (o.guard && this.reg) { this.useMask(this.regionAt(x, y)); s.masked = true; }
-    // Full-strength, unmasked strokes can go straight onto the painting, which is much less work than layering.
-    s.direct = !s.masked && s.alpha === 1 && t.op !== 'multiply'; s.ctx = s.direct ? this.P : this.S; if (s.direct && t.op) this.P.globalCompositeOperation = t.op;
     const color = o.tool === 'eraser' ? '#000' : o.color;
     s.style = t.grain ? this.grain(t.grain, color) : color;
     if (t.stamp) { const c = mk(128, 128), k = c.getContext('2d'), g = k.createRadialGradient(64, 64, 0, 64, 64, 64); g.addColorStop(0, color + '38'); g.addColorStop(.5, color + '18'); g.addColorStop(1, color + '00'); k.fillStyle = g; k.fillRect(0, 0, 128, 128); s.tip = c; }
-    const S = s.ctx; S.lineCap = S.lineJoin = 'round'; S.strokeStyle = S.fillStyle = s.style;
-    if (t.stamp) S.drawImage(s.tip, x - s.w / 2, y - s.w / 2, s.w, s.w); else { S.beginPath(); S.arc(x, y, s.w / 2, 0, 7); S.fill(); }
+    this.aim(o.view || [0, 0, W, H, 1]);
+    for (const [S, ink] of [[this.S, s.style], [this.V, o.tool === 'eraser' ? '#fff' : s.style]]) {
+      S.lineCap = S.lineJoin = 'round'; S.strokeStyle = S.fillStyle = ink;
+      if (t.stamp) S.drawImage(s.tip, x - s.w / 2, y - s.w / 2, s.w, s.w); else { S.beginPath(); S.arc(x, y, s.w / 2, 0, 7); S.fill(); }
+    }
     this.show(x, y, x, y, s.w);
   }
+  // The stroke in progress shows on a layer no bigger than the screen, over the part of the page in view, so the
+  // full-size page is only touched when the stroke ends. Erasing shows as white, because the paper is white.
+  aim([x, y, w, h, k]) {
+    const c = this.live, V = this.V, s = this.cur, cw = Math.max(1, Math.ceil(w * k)), ch = Math.max(1, Math.ceil(h * k));
+    if (c.width !== cw || c.height !== ch) { c.width = cw; c.height = ch; } else { V.setTransform(1, 0, 0, 1, 0, 0); V.clearRect(0, 0, cw, ch); }
+    V.setTransform(k, 0, 0, k, -x * k, -y * k); c.style.cssText = `left:${x}px;top:${y}px;width:${cw / k}px;height:${ch / k}px;opacity:${s.alpha};mix-blend-mode:${s.t.op === 'multiply' ? 'multiply' : 'normal'}`;
+    if (!s.masked) return; const n = this.near ||= mk(1, 1); n.width = cw; n.height = ch; // everything outside the shape, at screen size, made once per stroke
+    Object.assign(s, { k, ox: x, oy: y }); const N = n.getContext('2d'); N.fillRect(0, 0, cw, ch); N.globalCompositeOperation = 'destination-out'; N.drawImage(this.mask, -x * k, -y * k, W * k, H * k);
+  }
+  hideLive() { const c = this.live; this.V.setTransform(1, 0, 0, 1, 0, 0); this.V.clearRect(0, 0, c.width, c.height); }
   move(x, y, pr) {
     const s = this.cur; if (!s || Math.hypot(x - s.x, y - s.y) < 1) return;
     s.w += (s.size * pr - s.w) * .4; this.seg((s.x + x) / 2, (s.y + y) / 2); s.x = x; s.y = y;
   }
   seg(ex, ey) {
-    const s = this.cur, S = s.ctx;
+    const s = this.cur, S = this.S, V = this.V;
     if (s.t.stamp) {
       const len = Math.hypot(s.x - s.mx, s.y - s.my) + Math.hypot(ex - s.x, ey - s.y), step = Math.max(1.5, s.w * .1); let at = step - s.left;
-      for (; at <= len; at += step) { const k = at / len, j = 1 - k, px = j * j * s.mx + 2 * j * k * s.x + k * k * ex, py = j * j * s.my + 2 * j * k * s.y + k * k * ey; S.drawImage(s.tip, px - s.w / 2, py - s.w / 2, s.w, s.w); }
+      for (; at <= len; at += step) { const k = at / len, j = 1 - k, px = j * j * s.mx + 2 * j * k * s.x + k * k * ex, py = j * j * s.my + 2 * j * k * s.y + k * k * ey; S.drawImage(s.tip, px - s.w / 2, py - s.w / 2, s.w, s.w); V.drawImage(s.tip, px - s.w / 2, py - s.w / 2, s.w, s.w); }
       s.left = len - (at - step);
-    } else { S.lineWidth = s.w; S.beginPath(); S.moveTo(s.mx, s.my); S.quadraticCurveTo(s.x, s.y, ex, ey); S.stroke(); }
+    } else for (const c of [S, V]) { c.lineWidth = s.w; c.beginPath(); c.moveTo(s.mx, s.my); c.quadraticCurveTo(s.x, s.y, ex, ey); c.stroke(); }
     this.show(Math.min(s.mx, s.x, ex), Math.min(s.my, s.y, ey), Math.max(s.mx, s.x, ex), Math.max(s.my, s.y, ey), s.w); s.mx = ex; s.my = ey;
   }
-  // Note what changed. A phone can send several points per screen refresh, so the page is redrawn once per refresh.
+  // Note what changed. A phone can send several points per screen refresh, so trimming runs once per refresh.
   show(x0, y0, x1, y1, w) {
     const m = w / 2 + 3, s = this.cur; x0 = Math.max(0, Math.floor(x0 - m)); y0 = Math.max(0, Math.floor(y0 - m)); x1 = Math.min(W, Math.ceil(x1 + m)); y1 = Math.min(H, Math.ceil(y1 + m));
     if (x1 <= x0 || y1 <= y0) return; const add = b => b ? [Math.min(b[0], x0), Math.min(b[1], y0), Math.max(b[2], x1), Math.max(b[3], y1)] : [x0, y0, x1, y1];
-    s.box = add(s.box); if (s.direct) return; s.dirty = add(s.dirty); this.frame ||= requestAnimationFrame(() => { this.frame = 0; this.flush(); });
+    s.box = add(s.box); if (!s.masked) return; s.dirty = add(s.dirty); this.frame ||= requestAnimationFrame(() => { this.frame = 0; this.trim(); });
   }
-  // Trim the changed rectangle to the shape, then lay it over the saved painting.
+  // Keep the visible stroke inside its shape.
+  trim() {
+    const s = this.cur; if (!s || !s.dirty) return; const V = this.V, k = s.k, [x0, y0, x1, y1] = s.dirty, x = Math.floor((x0 - s.ox) * k), y = Math.floor((y0 - s.oy) * k); s.dirty = null;
+    const n = this.near, a = Math.max(0, x), b = Math.max(0, y), w = Math.min(n.width, Math.ceil((x1 - s.ox) * k)) - a, h = Math.min(n.height, Math.ceil((y1 - s.oy) * k)) - b; if (w <= 0 || h <= 0) return;
+    V.save(); V.setTransform(1, 0, 0, 1, 0, 0); V.globalCompositeOperation = 'destination-out'; V.drawImage(n, a, b, w, h, a, b, w, h); V.restore();
+  }
+  keepIn(C, [x0, y0, x1, y1]) { C.save(); C.beginPath(); C.rect(x0, y0, x1 - x0, y1 - y0); C.clip(); C.globalCompositeOperation = 'destination-in'; C.drawImage(this.mask, 0, 0); C.restore(); }
+  // The stroke is done: trim it to the shape, then lay it over the saved painting.
   flush() {
-    const s = this.cur; if (!s || !s.dirty) return; const [x0, y0, x1, y1] = s.dirty, w2 = x1 - x0, h2 = y1 - y0; s.dirty = null;
-    if (s.masked) { const S = this.S; S.save(); S.beginPath(); S.rect(x0, y0, w2, h2); S.clip(); S.globalCompositeOperation = 'destination-in'; S.drawImage(this.mask, 0, 0); S.restore(); }
+    const s = this.cur, [x0, y0, x1, y1] = s.box, w2 = x1 - x0, h2 = y1 - y0;
+    if (s.masked) this.keepIn(this.S, s.box);
     const P = this.P; P.clearRect(x0, y0, w2, h2); P.drawImage(this.base, x0, y0, w2, h2, x0, y0, w2, h2);
     P.save(); P.globalAlpha = s.alpha; P.globalCompositeOperation = s.t.op || 'source-over';
     // destination-out and multiply only touch the rectangle they are drawn on.
@@ -162,10 +181,10 @@ class Engine {
   }
   end() {
     const s = this.cur; if (!s) return; if (s.x !== s.mx || s.y !== s.my) this.seg(s.x, s.y);
-    this.flush(); this.P.globalCompositeOperation = 'source-over'; this.cur = null; if (s.box) this.commit(s.box);
+    if (s.box) this.flush(); this.cur = null; if (s.box) this.commit(s.box); this.hideLive();
   }
   cancel() {
-    const s = this.cur; this.cur = null; this.P.globalCompositeOperation = 'source-over'; if (!s || !s.box) return; const [x, y, X, Y] = s.box, w = X - x, h = Y - y;
+    const s = this.cur; this.cur = null; if (!s) return; this.hideLive(); if (!s.box) return; const [x, y, X, Y] = s.box, w = X - x, h = Y - y;
     this.S.clearRect(x, y, w, h); this.P.clearRect(x, y, w, h); this.P.drawImage(this.base, x, y, w, h, x, y, w, h);
   }
   commit([x, y, X, Y]) {

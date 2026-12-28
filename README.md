@@ -36,7 +36,8 @@ neenpaint does that conversion on your device with classical image processing: *
 - **brushes.** marker, crayon, pencil, watercolor, airbrush, eraser, fill and an eyedropper, with adjustable size and opacity. apple pencil pressure sets the stroke width.
 - **saved gallery.** private to your account and synced across devices. saves on the device first, so a lost connection doesn't lose work.
 - **shared gallery.** public, and readable without an account. a picture appears there only when its owner posts it. likes need an account, one per person per picture.
-- **profiles.** a picture, a username and everything that person has posted.
+- **names.** each picture has one name. renaming it also renames anything posted from it.
+- **profiles.** a picture, a username and everything that person has posted, with a link to share.
 
 ## how it works
 

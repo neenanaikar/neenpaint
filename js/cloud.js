@@ -5,8 +5,8 @@ class Cloud {
   constructor(app) { this.app = app; this.user = null; this.on = false; this.google = null; this.busy = null; this.again = false; this.state = ''; }
   async api(method, path, data) {
     const raw = data instanceof Blob || data instanceof ArrayBuffer; let r;
-    try { r = await fetch('api/' + path, { method, headers: { 'x-neenpaint': '1', ...(data && !raw ? { 'content-type': 'application/json' } : {}) }, body: raw ? data : data && JSON.stringify(data) }); } catch { throw Error('no connection. try again in a bit'); }
-    const j = await r.json().catch(() => null); if (!r.ok || !j) { if (r.status === 401 && this.me) this.me = null; throw Object.assign(Error(j?.error || 'something went wrong. try again'), { status: r.status }); } return j;
+    try { r = await fetch('api/' + path, { method, headers: { 'x-neenpaint': '1', ...(data && !raw ? { 'content-type': 'application/json' } : {}) }, body: raw ? data : data && JSON.stringify(data) }); } catch { throw Error('no connection'); }
+    const j = await r.json().catch(() => null); if (!r.ok || !j) { if (r.status === 401 && this.me) this.me = null; throw Object.assign(Error(j?.error || 'something went wrong'), { status: r.status }); } return j;
   }
   // Remembered on the device, so a logged-in person can still color with no internet
   get me() { return this.user; }
@@ -40,7 +40,7 @@ class Cloud {
           if (x.owner && x.owner !== id) continue; const open = app.isOpen(x.id), r = there.get(x.id);
           if (!x.owner) { x.owner = id; await app.mark(kind, x.id, { owner: id }); }
           const clean = x.synced === x.at;
-          if (r && r.at === x.at) { if (!clean) await app.mark(kind, x.id, { synced: x.at }); continue; }
+          if (r && r.at === x.at) { if (!clean || (r.name || '') !== (x.name || '')) await app.mark(kind, x.id, { synced: x.at, name: r.name }); continue; }
           if (clean) { if (!open) r ? pull.push(r) : await app.remove(kind, x.id); continue; } // changed or deleted on another device
           let y = x; if (r && r.at !== x.synced) { if (open) continue; y = await app.copy(kind, x); pull.push(r); } // changed in both places: keep both
           const buf = await app.bytes(kind, y); if (buf) try { await this.push(kind, y, buf); } catch (e) { if (!e.status || e.status === 401) throw e; failed = e; }
