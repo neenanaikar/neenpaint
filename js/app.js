@@ -10,24 +10,40 @@ let proj = null, dirty = false, timer = 0, view = { s: 1, x: 0, y: 0 }, penSeen 
 const mem = { meta: new Map(), art: new Map() };
 const dbp = new Promise(r => { try { const q = indexedDB.open('coloring-book', 2); q.onupgradeneeded = () => { const d = q.result, has = d.objectStoreNames; if (!has.contains('meta')) d.createObjectStore('meta', { keyPath: 'id' }); if (!has.contains('art')) d.createObjectStore('art'); if (!has.contains('pages')) d.createObjectStore('pages', { keyPath: 'id' }); }; q.onsuccess = () => { q.result.onversionchange = () => q.result.close(); r(q.result); }; q.onerror = q.onblocked = () => r(null); } catch { r(null); } });
 const tx = async (mode, fn) => { const d = await dbp; if (!d) throw 0; return new Promise((ok, no) => { const t = d.transaction(['meta', 'art', 'pages'], mode), q = fn(t.objectStore('meta'), t.objectStore('art'), t.objectStore('pages')); t.oncomplete = () => ok(q && q.result); t.onerror = t.onabort = () => no(t.error); }); };
-const list = async () => { let a = []; try { a = await tx('readonly', m => m.getAll()); } catch {} return [...a, ...mem.meta.values()].sort((a, b) => b.at - a.at); };
-const getArt = async id => mem.art.get(id) || await tx('readonly', (m, a) => a.get(id));
-const drop = async id => { mem.meta.delete(id); mem.art.delete(id); try { await tx('readwrite', (m, a) => { m.delete(id); a.delete(id); }); } catch {} };
+const list = async () => { let a = []; try { a = await tx('readonly', m => m.getAll()); } catch {} return [...a, ...mem.meta.values()].filter(m => cloud.sees(m)).sort((a, b) => b.at - a.at); };
+const getArt = async id => { let b = mem.art.get(id) || await tx('readonly', (m, a) => a.get(id)); if (!b) { b = await cloud.file(id); try { await tx('readwrite', (m, a) => { a.put(b, id); }); } catch {} } return b; };
+const drop = async id => { const m = (await list()).find(m => m.id === id); if (m) cloud.forget(m); mem.meta.delete(id); mem.art.delete(id); try { await tx('readwrite', (m, a) => { m.delete(id); a.delete(id); }); } catch {} };
 async function save() {
   clearTimeout(timer); if (!proj || !dirty) return; dirty = false;
-  const meta = { id: proj.id, page: proj.page, guard: proj.guard, at: Date.now(), thumb: E.flat(480, Math.round(480 * H / W)).toDataURL('image/jpeg', .85) };
+  const p = proj, meta = { id: p.id, page: p.page, guard: p.guard, owner: p.owner ||= cloud.me?.id, synced: p.synced, at: Date.now(), thumb: E.flat(480, Math.round(480 * H / W)).toDataURL('image/jpeg', .85) };
   const blob = await new Promise(r => E.base.toBlob(r)); if (!blob) return; const buf = await blob.arrayBuffer();
-  try { await tx('readwrite', (m, a) => { m.put(meta); a.put(buf, meta.id); }); mem.meta.delete(meta.id); mem.art.delete(meta.id); }
+  try { await tx('readwrite', (m, a) => { m.put({ ...meta, synced: p.synced }); a.put(buf, meta.id); }); mem.meta.delete(meta.id); mem.art.delete(meta.id); }
   catch { mem.meta.set(meta.id, meta); mem.art.set(meta.id, buf); toast("This browser isn't keeping pictures. Use Save picture before you close."); }
 }
 const changed = () => { dirty = true; clearTimeout(timer); timer = setTimeout(save, 1200); buttons(); };
-document.addEventListener('visibilitychange', () => { if (document.hidden) save(); }); addEventListener('pagehide', save);
+document.addEventListener('visibilitychange', async () => { if (document.hidden) await save(); cloud.sync(); }); addEventListener('pagehide', save);
+
+// ---------- the account's copy ----------
+const storeOf = kind => (m, a, g) => kind === 'page' ? g : m;
+const cloud = new Cloud({
+  all: kind => tx('readonly', (...s) => storeOf(kind)(...s).getAll()),
+  isOpen: id => !!proj && (proj.id === id || proj.page === id),
+  async mark(kind, id, set) { for (const x of [proj?.id === id && proj, mine.find(p => p.id === id)]) if (x) Object.assign(x, set); await tx('readwrite', (...s) => { const o = storeOf(kind)(...s), q = o.get(id); q.onsuccess = () => { if (q.result) o.put(Object.assign(q.result, set)); }; }); },
+  async keep(kind, r) { // a record from the account; its file is fetched when first opened
+    if (kind === 'page') { const p = { id: r.id, name: r.name, gap: r.gap, hidden: r.hidden, at: r.at, thumb: r.thumb, owner: r.owner, synced: r.synced }, old = mine.find(m => m.id === r.id); if (old?.buf) p.buf = old.buf; mine = [...mine.filter(m => m.id !== r.id), p]; return tx('readwrite', (m, a, g) => { g.put(p); }); }
+    return tx('readwrite', (m, a) => { m.put({ id: r.id, page: r.page, guard: r.guard, at: r.at, thumb: r.thumb, owner: r.owner, synced: r.synced }); a.delete(r.id); });
+  },
+  async remove(kind, id) { if (kind === 'page') mine = mine.filter(m => m.id !== id); await tx('readwrite', (m, a, g) => { if (kind === 'page') g.delete(id); else { m.delete(id); a.delete(id); } }); },
+  async copy(kind, x) { const y = { ...x, id: newId(kind === 'page' ? 'u' : 'p'), synced: undefined }, art = kind === 'page' ? null : await getArt(x.id); if (kind === 'page') mine.push(y); await tx('readwrite', (m, a, g) => { if (kind === 'page') g.put(y); else { m.put(y); a.put(art, y.id); } }); return y; },
+  bytes: async (kind, x) => kind === 'page' ? x.buf : tx('readonly', (m, a) => a.get(x.id)),
+  status: () => { account(); }, changed: () => { if (!proj) cards(); },
+});
 
 // ---------- pages ----------
 let mine = []; // pages the person uploaded
 const findPage = id => PAGES.find(p => p.id === id) || mine.find(p => p.id === id);
 const picture = async blob => { const url = URL.createObjectURL(blob), img = new Image(); try { img.src = url; await img.decode(); return img; } finally { setTimeout(() => URL.revokeObjectURL(url), 5000); } };
-async function sheetOf(p) { if (!p) return null; if (p.draw) return drawPage(p, 2048, 1536); const i = await picture(new Blob([p.buf], { type: 'image/png' })), c = mk(i.naturalWidth, i.naturalHeight); c.getContext('2d', { willReadFrequently: true }).drawImage(i, 0, 0); return c; }
+async function sheetOf(p) { if (!p) return null; if (p.draw) return drawPage(p, 2048, 1536); if (!p.buf) { p.buf = await cloud.file(p.id); try { await tx('readwrite', (m, a, g) => { g.put(p); }); } catch {} } const i = await picture(new Blob([p.buf], { type: 'image/png' })), c = mk(i.naturalWidth, i.naturalHeight); c.getContext('2d', { willReadFrequently: true }).drawImage(i, 0, 0); return c; }
 
 // ---------- gallery ----------
 const card = (img, name, attr) => `<li><button class="card" ${attr}>${img}<span>${name}</span></button></li>`;
@@ -37,13 +53,17 @@ function kept(thumb, name, go, remove) {
   const li = document.createElement('li'); li.className = 'kept'; li.innerHTML = '<button class="card"><img alt=""><span></span></button><button class="del">Delete</button>'; li.querySelector('img').src = thumb; li.querySelector('span').textContent = name; li.children[0].onclick = go;
   const d = li.children[1]; d.ariaLabel = 'Delete ' + name; d.onclick = async () => { if (d.dataset.sure) { await remove(); gallery(); } else { d.dataset.sure = 1; d.textContent = 'Really delete?'; setTimeout(() => { delete d.dataset.sure; d.textContent = 'Delete'; }, 3000); } }; return li;
 }
-const fresh = page => open({ id: 'p' + Date.now().toString(36), page, guard: true }, true);
+const fresh = page => open({ id: newId('p'), page, guard: true, owner: cloud.me?.id }, true);
 // Pictures already colored from an upload still need its lines, so it is only hidden then.
-const dropPage = async p => { const used = (await list()).some(m => m.page === p.id); if (used) p.hidden = true; else mine = mine.filter(m => m !== p); try { await tx('readwrite', (m, a, g) => { used ? g.put(p) : g.delete(p.id); }); } catch {} };
+const dropPage = async p => { const used = (await list()).some(m => m.page === p.id); if (used) { p.hidden = true; p.at = Date.now(); } else mine = mine.filter(m => m !== p); try { await tx('readwrite', (m, a, g) => { used ? g.put(p) : g.delete(p.id); }); } catch {} used ? cloud.sync() : cloud.forget(p); };
 async function gallery() {
-  await save(); proj = null; $('editor').hidden = true; $('gallery').hidden = false; const a = await list(); $('mineWrap').hidden = !a.length;
+  await save(); const left = !!proj; proj = null; $('editor').hidden = true; $('gallery').hidden = false; await cards(); if (left) cloud.sync();
+}
+// Redraws the lists only, so a sync finishing never closes a picture
+async function cards() {
+  const a = await list(); $('mineWrap').hidden = !a.length;
   $('mine').replaceChildren(...a.map(m => kept(m.thumb, m.page ? findPage(m.page)?.name || 'Picture' : 'Blank page', () => open(m), () => drop(m.id))));
-  $('start').querySelectorAll('.kept').forEach(e => e.remove()); $('start').append(...mine.filter(p => !p.hidden).map(p => kept(p.thumb, p.name, () => fresh(p.id), () => dropPage(p))));
+  $('start').querySelectorAll('.kept').forEach(e => e.remove()); $('start').append(...mine.filter(p => !p.hidden && cloud.sees(p)).map(p => kept(p.thumb, p.name, () => fresh(p.id), () => dropPage(p))));
 }
 $('gallery').addEventListener('click', e => { const b = e.target.closest('[data-new]'); if (b) fresh(b.dataset.new); });
 
@@ -63,15 +83,20 @@ $('upNo').onclick = () => $('up').close();
 $('upGo').onclick = async () => {
   $('upGo').disabled = true; try {
     const [w, h] = upSize(3145728), c = detectLines(up1, w, h, +$('level').value), blob = await new Promise(r => c.toBlob(r)), t = mk(480, Math.round(480 * h / w)), x = t.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(c, 0, 0, t.width, t.height); c.width = 0;
-    const p = { id: 'u' + Date.now().toString(36), name: $('upName').value.trim() || 'My page', gap: +$('gap').value, buf: await blob.arrayBuffer(), thumb: t.toDataURL('image/jpeg', .85), at: Date.now() };
-    mine.push(p); $('up').close(); await fresh(p.id); try { await tx('readwrite', (m, a, g) => { g.put(p); }); } catch { toast("This browser isn't keeping uploads, so this page will be gone when you close it."); }
+    const p = { id: newId('u'), owner: cloud.me?.id, name: $('upName').value.trim() || 'My page', gap: +$('gap').value, buf: await blob.arrayBuffer(), thumb: t.toDataURL('image/jpeg', .85), at: Date.now() };
+    mine.push(p); $('up').close(); await fresh(p.id); try { await tx('readwrite', (m, a, g) => { g.put(p); }); cloud.sync(); } catch { toast("This browser isn't keeping uploads, so this page will be gone when you close it."); }
   } catch { toast("That page couldn't be prepared. Try a smaller picture."); } finally { $('upGo').disabled = false; up1 = $('up').open ? up1 : null; }
 };
+let opening = 0;
 async function open(m, isNew) {
+  const turn = ++opening, slow = setTimeout(() => toast('opening…'), 500); try { await load(m, isNew, () => turn === opening); } finally { clearTimeout(slow); }
+}
+async function load(m, isNew, wanted) {
   let img = null, sheetC = null; const page = m.page ? findPage(m.page) : null;
   try { if (m.page && !page) throw 0; sheetC = await sheetOf(page); } catch { return toast("That page couldn't be loaded. Check your connection."); }
   if (!isNew) { try { img = await picture(new Blob([await getArt(m.id)], { type: 'image/png' })); } catch { toast("That picture couldn't be opened."); return; } }
-  proj = { id: m.id, page: m.page, guard: m.guard !== false }; dirty = false;
+  if (!wanted()) return; // another picture was tapped meanwhile
+  proj = { id: m.id, page: m.page, guard: m.guard !== false, owner: m.owner, synced: m.synced }; dirty = false;
   $('gallery').hidden = true; $('editor').hidden = false; $('title').textContent = page ? page.name : 'Blank page'; $('modes').hidden = !page; E.load(sheetC, page?.gap || 0, img); sheet.style.width = W + 'px'; sheet.style.height = H + 'px'; fit(); ui();
 }
 
@@ -107,13 +132,13 @@ $('stay').onclick = () => guard(true); $('free').onclick = () => guard(false); $
 const undo = () => { if (E.undo()) changed(); }, redo = () => { if (E.redo()) changed(); };
 $('undo').onclick = undo; $('redo').onclick = redo; $('back').onclick = gallery; $('fit').onclick = () => fit(); $('clear').onclick = () => { E.clear(); changed(); toast('Page cleared. Undo brings it back.'); };
 let tt; const toast = s => { $('toast').textContent = s; $('toast').classList.add('on'); clearTimeout(tt); tt = setTimeout(() => $('toast').classList.remove('on'), 2400); };
-addEventListener('keydown', e => { if (!proj || $('out').open) return; const k = e.key.toLowerCase(); if ((e.metaKey || e.ctrlKey) && k === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); } else if (k === '[' || k === ']') { const c = cfg(prefs.tool); if (c.size) { c.size = Math.max(2, Math.min(256, c.size * (k === ']' ? 1.2 : 1 / 1.2))); ui(); } } });
+addEventListener('keydown', e => { if (!proj || document.querySelector('dialog[open]')) return; const k = e.key.toLowerCase(); if ((e.metaKey || e.ctrlKey) && k === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); } else if (k === '[' || k === ']') { const c = cfg(prefs.tool); if (c.size) { c.size = Math.max(2, Math.min(256, c.size * (k === ']' ? 1.2 : 1 / 1.2))); ui(); } } });
 
 // ---------- save as image ----------
 let outBlob = null, outUrl = ''; // On an ordinary website the browser's own share sheet or a download does this job.
 const web = { async save({ filename, data }) { const f = new File([data], filename, { type: 'image/png' }); if (navigator.maxTouchPoints > 1 && navigator.canShare?.({ files: [f] })) { try { await navigator.share({ files: [f] }); } catch (e) { if (e.name !== 'AbortError') throw e; } } else { const a = document.createElement('a'); a.href = outUrl; a.download = filename; a.click(); } } };
 const dl = window.claude?.use ? claude.use('downloads').catch(() => null) : Promise.resolve(web); dl.then(d => { $('download').hidden = !d; });
-$('save').onclick = async () => { save(); const c = E.flat(); outBlob = await new Promise(r => c.toBlob(r)); c.width = 0; if (!outBlob) return toast("The picture couldn't be made. Try again."); URL.revokeObjectURL(outUrl); $('outImg').src = outUrl = URL.createObjectURL(outBlob); $('out').showModal(); };
+$('save').onclick = async () => { save(); const c = E.flat(); outBlob = await new Promise(r => c.toBlob(r)); c.width = 0; if (!outBlob) return toast("The picture couldn't be made. Try again."); URL.revokeObjectURL(outUrl); $('outImg').src = outUrl = URL.createObjectURL(outBlob); $('shareBox').hidden = !cloud.on; $('shareT').value = proj.page ? findPage(proj.page)?.name || '' : ''; $('out').showModal(); };
 $('download').onclick = async () => { const d = await dl; try { await d.save({ filename: 'neenpaint.png', data: outBlob }); } catch { toast('Not saved. You can touch and hold the picture instead.'); } }; $('closeOut').onclick = () => $('out').close();
 
 // ---------- page position ----------
@@ -160,5 +185,55 @@ const up = c => e => { touches.delete(e.pointerId); if (act && e.pointerId === a
 stage.addEventListener('pointerup', up(false)); stage.addEventListener('pointercancel', up(true)); stage.addEventListener('pointerleave', () => { $('ring').hidden = true; });
 function ring(e) { const c = cfg(prefs.tool).size * view.s, [x, y] = loc(e), r = $('ring'); r.hidden = !c; r.style.cssText = `width:${c}px;height:${c}px;transform:translate(${x - c / 2}px,${y - c / 2}px)`; }
 for (const n of ['touchstart', 'touchmove']) stage.addEventListener(n, e => e.preventDefault(), { passive: false }); for (const n of ['gesturestart', 'dblclick']) $('editor').addEventListener(n, e => e.preventDefault());
-ui(); tx('readonly', (m, a, g) => g.getAll()).then(a => { mine = a; }, () => {}).then(gallery);
+// ---------- account ----------
+function account() {
+  const u = cloud.me; $('nav').hidden = !cloud.on; $('acct').textContent = u ? u.username : 'sign in';
+  $('saved').hidden = !cloud.on; $('saved').textContent = u ? cloud.state : 'only on this device for now. sign in to keep them on all your devices.';
+  $('where').textContent = u ? 'your pictures and templates are private to your account. only what you post to the shared gallery is public.' : 'pictures and templates save by themselves on this device. nothing leaves it unless you sign in.';
+}
+const say = (id, s) => { $(id).textContent = s; };
+let joining = false, then = null;
+function signIn(join, after) { joining = join; then = after || null; $('inH').textContent = join ? 'make an account' : 'sign in'; $('inGo').textContent = join ? 'make my account' : 'sign in'; $('inSwap').textContent = join ? 'i have an account' : 'i am new here'; $('inNote').hidden = !join; $('inPass').autocomplete = join ? 'new-password' : 'current-password'; $('inG').hidden = !cloud.google; if (cloud.google) $('inG').href = cloud.google; say('inErr', ''); if (!$('in').open) $('in').showModal(); }
+$('inSwap').onclick = () => signIn(!joining, then); $('inNo').onclick = () => $('in').close();
+$('inForm').onsubmit = async e => { e.preventDefault(); $('inGo').disabled = true; try { cloud.me = (await cloud.api('POST', joining ? 'join' : 'login', { username: $('inName').value, password: $('inPass').value })).user; $('inPass').value = ''; $('in').close(); toast('hi ' + cloud.me.username + '!'); if (proj) proj.owner ||= cloud.me.id; account(); shared(); cloud.sync(); then?.(); } catch (x) { say('inErr', x.message); } finally { $('inGo').disabled = false; } };
+$('acct').onclick = () => { if (!cloud.me) return signIn(false); $('meName').value = cloud.me.username; $('meG').hidden = !cloud.google || cloud.me.google; if (cloud.google) $('meG').href = cloud.google; $('meTip').textContent = cloud.me.google ? 'you can sign in with google.' : cloud.google ? 'connect google so a forgotten password can\'t lock you out.' : 'keep your password safe. there is no way to reset it yet.'; $('meDel').textContent = 'delete account'; delete $('meDel').dataset.sure; say('meErr', ''); $('me').showModal(); };
+$('meNo').onclick = () => $('me').close();
+$('meForm').onsubmit = async e => { e.preventDefault(); try { cloud.me = (await cloud.api('POST', 'rename', { username: $('meName').value })).user; account(); $('me').close(); toast('saved'); shared(); } catch (x) { say('meErr', x.message); } };
+const bye = async () => { cloud.me = null; cloud.state = ''; $('me').close(); account(); await gallery(); shared(); };
+$('meOut').onclick = async () => { await cloud.sync(); try { await cloud.api('POST', 'logout'); await bye(); toast('signed out. your pictures are waiting in your account.'); } catch (x) { say('meErr', x.message); } };
+$('meDel').onclick = async () => {
+  if (!$('meDel').dataset.sure) { $('meDel').dataset.sure = 1; $('meDel').textContent = 'really delete everything?'; return say('meErr', 'this deletes your account, its saved pictures and your shared posts for good.'); }
+  const id = cloud.me.id; try { await cloud.api('POST', 'leave', { username: cloud.me.username }); for (const k of ['picture', 'page']) for (const x of await cloud.app.all(k)) if (x.owner === id) await cloud.app.mark(k, x.id, { owner: undefined, synced: undefined }); await bye(); toast('account deleted. the pictures on this device are still here.'); } catch (x) { say('meErr', x.message); }
+};
+
+// ---------- shared gallery ----------
+let tab = 'mine', posts = [], look = null, asked = 0;
+function show(t) { tab = t; $('tabMine').ariaPressed = t === 'mine'; $('tabAll').ariaPressed = t === 'all'; $('myStuff').hidden = t !== 'mine'; $('allWrap').hidden = t !== 'all'; if (t === 'all') shared(); }
+$('tabMine').onclick = () => show('mine'); $('tabAll').onclick = () => show('all');
+const post = (p, review) => { const li = document.createElement('li'); li.innerHTML = '<button class="card"><img alt=""><span></span><small></small></button>'; li.querySelector('img').src = p.thumb; li.querySelector('span').textContent = p.title; li.querySelector('small').textContent = 'by ' + p.by + (review ? ` · reported ${p.reports}x` : ''); li.children[0].onclick = () => see(p, review); return li; };
+async function shared(more) {
+  if (!cloud.on || tab !== 'all') return; const n = ++asked;
+  try { const j = await cloud.api('GET', 'shared' + (more ? '?before=' + posts.at(-1).at : '')), rev = cloud.me?.admin ? (await cloud.api('GET', 'review')).posts : []; if (n !== asked) return; posts = more ? [...posts, ...j.posts] : j.posts;
+    $('all').replaceChildren(...posts.map(p => post(p))); $('more').hidden = !j.more; $('allNote').textContent = posts.length ? 'finished pictures from everyone. to add yours, open a picture and tap save or share.' : 'nothing here yet. be the first! open a picture and tap save or share.';
+    $('revWrap').hidden = !rev.length; $('rev').replaceChildren(...rev.map(p => post(p, true)));
+  } catch (x) { if (n === asked) $('allNote').textContent = 'the shared gallery couldn\'t load: ' + x.message; }
+}
+$('more').onclick = () => shared(true);
+function see(p, review) { const own = cloud.me?.username === p.by; look = p; $('viewImg').src = p.thumb; const i = new Image(); i.onload = () => { if (look === p) $('viewImg').src = i.src; }; i.src = 'api/picture?id=' + p.id; $('viewImg').alt = p.title; $('viewT').textContent = p.title; $('viewBy').textContent = 'by ' + p.by; $('viewRep').hidden = own || !!review; $('viewKeep').hidden = !review; $('viewDel').hidden = !own && !cloud.me?.admin; for (const [k, s] of [['viewRep', 'report'], ['viewDel', 'delete']]) { $(k).textContent = s; delete $(k).dataset.sure; } $('view').showModal(); }
+const twice = (id, ask, go) => { $(id).onclick = async () => { const b = $(id); if (!b.dataset.sure && ask) { b.dataset.sure = 1; b.textContent = ask; return; } try { await go(); $('view').close(); shared(); } catch (x) { toast(x.message); } }; };
+twice('viewRep', 'report this picture?', async () => { await cloud.api('POST', 'report', { id: look.id }); toast('thank you. it will be looked at.'); }); twice('viewDel', 'really delete?', async () => { await cloud.api('DELETE', 'share?id=' + look.id); toast('deleted'); }); twice('viewKeep', '', () => cloud.api('POST', 'keep', { id: look.id })); $('viewNo').onclick = () => $('view').close();
+const painted = () => { const c = mk(64, 64), x = c.getContext('2d'); x.drawImage(E.base, 0, 0, 64, 64); return x.getImageData(0, 0, 64, 64).data.some((v, i) => i % 4 === 3 && v > 8); };
+async function share() {
+  if (!cloud.me) return signIn(false, share); if (!painted()) return toast('color it a little first!');
+  $('shareGo').disabled = true; try {
+    const k = Math.min(1, 1800 / Math.max(W, H)), big = E.flat(Math.round(W * k), Math.round(H * k)), th = Math.min(360 / W, 360 / H), img = await new Promise(r => big.toBlob(r, 'image/jpeg', .88)), head = new TextEncoder().encode(JSON.stringify({ title: $('shareT').value, thumb: E.flat(Math.round(W * th), Math.round(H * th)).toDataURL('image/jpeg', .8) })), n = new DataView(new ArrayBuffer(4)); n.setUint32(0, head.length);
+    await cloud.api('POST', 'share', new Blob([n.buffer, head, img])); $('out').close(); await gallery(); show('all'); toast('posted to the shared gallery!');
+  } catch (x) { toast(x.message); } finally { $('shareGo').disabled = false; }
+}
+$('shareGo').onclick = share;
+
+ui(); (async () => {
+  try { mine = await tx('readonly', (m, a, g) => g.getAll()); } catch {} await cloud.init(); account(); await gallery(); cloud.sync();
+  const back = new URLSearchParams(location.search).get('signin'); if (back) { history.replaceState(null, '', location.pathname); toast({ linked: 'google is connected', used: 'that google account already has its own neenpaint account' }[back] || 'google sign-in didn\'t work. try again.'); }
+})();
 }

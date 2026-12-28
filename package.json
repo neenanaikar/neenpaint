@@ -1,0 +1,15 @@
+{
+  "name": "neenpaint",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node --env-file=.env.local dev.mjs"
+  },
+  "engines": {
+    "node": "22.x"
+  },
+  "dependencies": {
+    "@neondatabase/serverless": "^1.2.2",
+    "@vercel/blob": "^3.0.1"
+  }
+}

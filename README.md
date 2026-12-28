@@ -1,15 +1,39 @@
 # neenpaint
 
-I find painting relaxing, but I don't like coloring apps where most of the templates are behind a paywall. In neenpaint any coloring page you find online can be uploaded and turned into an interactive, app-style one, with stay in the lines.
+I find painting relaxing, but I don't like coloring apps where most of the templates are behind a paywall. In neenpaint you upload any coloring page you find, and it becomes an interactive one that keeps your color inside the lines.
 
-It's a cute unicorn coloring book made for iPad. No accounts, no AI and no server: it is a static site, and everything runs in the browser.
+It's a cute unicorn coloring book made for iPad and Apple Pencil: https://neena.dev/neenpaint
 
-- **Stay in the lines**, **no guardrail**, or a **blank page**
-- **Upload a coloring page**: `detectLines` and `findRegions` in `js/engine.js` clean up the picture and find its shapes
-- Pictures and uploads are kept in the browser (IndexedDB) on that device
+## What it does
 
-Run it: `python3 -m http.server` in this folder, then open http://localhost:8000.
+- **Line art extraction.** Upload a photo, scan or screenshot of a coloring page. The app evens out shadows and paper color, separates ink from paper with an automatic (Otsu) threshold, and removes specks. `detectLines` in `js/engine.js`.
+- **Automatic region masking** ("stay in the lines"). A flood fill labels every closed shape and bridges small gaps in the lines. Each stroke is then masked to the shape it starts in, so it can't spill into the next one. `findRegions` in `js/engine.js`.
+- **No guardrail** turns the mask off, and a **blank page** is for free drawing.
+- **Saved gallery.** Pictures always save on the device. With an account (Google, or a username and password) they are also backed up and show up on your other devices. Only you can see them.
+- **Shared gallery.** Post a finished picture for everyone to see. A reported picture is hidden until it is reviewed.
 
-`js/pages.js` keeps the retired built-in pages so older pictures still open, `js/engine.js` the painting, `js/app.js` the interface.
+Extraction and masking run in the browser with ordinary image processing, no AI models. Coloring works without an account.
+
+## How it's built
+
+Plain HTML, CSS and JavaScript with no build step, plus one Vercel Function.
+
+| File | What it does |
+| --- | --- |
+| `js/engine.js` | line art extraction, region masking, brushes, undo |
+| `js/app.js` | the interface |
+| `js/cloud.js` | accounts and syncing between devices |
+| `js/pages.js` | retired built-in pages, kept so older pictures still open |
+| `api/index.js` | accounts, private saves, shared gallery |
+| `schema.sql` | the Postgres tables (Neon); image files are in a private Vercel Blob store |
+
+## Run it
+
+Needs `DATABASE_URL` and `BLOB_READ_WRITE_TOKEN` in `.env.local`. `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` turn on Google sign-in.
+
+```bash
+npm install
+npm run dev
+```
 
 Unicorn logo painted by Neena.
