@@ -279,7 +279,7 @@ function paintFound() {
   }));
 }
 $('findForm').onsubmit = async e => { e.preventDefault(); say('findNote', 'searching…'); try { found = (await cloud.api('GET', 'find?name=' + encodeURIComponent($('findT').value.trim()))).people; say('findNote', found.length ? '' : 'nobody found'); } catch (x) { found = []; say('findNote', x.message); } paintFound(); };
-function pick(f) { onlyPals = f; $('pickAll').ariaPressed = !f; $('pickPals').ariaPressed = f; $('pals').hidden = !f; posts = []; $('all').replaceChildren(); $('more').hidden = true; $('allNote').textContent = 'loading…'; }
+function pick(f) { onlyPals = f; $('pickAll').ariaPressed = !f; $('pickPals').ariaPressed = f; $('pals').hidden = $('finder').hidden = !f; posts = []; $('all').replaceChildren(); $('more').hidden = true; $('allNote').textContent = 'loading…'; }
 $('pickAll').onclick = () => { pick(false); shared(); };
 $('pickPals').onclick = () => { const go = () => { pick(true); return shared(); }; cloud.me ? go() : signIn(true, go); };
 async function befriend(name, on) {
@@ -323,8 +323,8 @@ $('picFile').onchange = async e => {
 async function shared(more) {
   if (cloud.on && tab === 'who') return person();
   if (!cloud.on || tab !== 'all') return; const n = ++asked;
-  try { if (onlyPals) await pals(); const j = await cloud.api('GET', 'shared?' + new URLSearchParams({ ...(onlyPals ? { friends: 1 } : {}), ...(more ? { before: posts.at(-1).at } : {}) })), rev = cloud.me?.admin && !onlyPals ? (await cloud.api('GET', 'review')).posts : []; if (n !== asked) return; posts = more ? [...posts, ...j.posts] : j.posts;
-    $('all').replaceChildren(...posts.map(p => post(p))); $('more').hidden = !j.more; $('allNote').textContent = posts.length ? '' : !onlyPals ? 'nothing here yet' : mates.friends.length ? 'your friends haven\'t posted yet' : 'no friends yet';
+  try { if (onlyPals) await pals(); const j = await cloud.api('GET', 'shared?' + new URLSearchParams({ ...(onlyPals ? { friends: 1 } : {}), ...(more ? { before: posts.at(-1).at } : {}) })), rev = cloud.me?.admin && !onlyPals ? (await cloud.api('GET', 'review')).posts : []; if (n !== asked) return; posts = more ? [...posts, ...j.posts] : onlyPals ? j.posts.slice(0, 10) : j.posts; // friends: just the latest
+    $('all').replaceChildren(...posts.map(p => post(p))); $('more').hidden = !j.more || onlyPals; $('allNote').textContent = posts.length ? '' : !onlyPals ? 'nothing here yet' : mates.friends.length ? 'your friends haven\'t posted yet' : 'no friends yet';
     $('revWrap').hidden = !rev.length; $('rev').replaceChildren(...rev.map(p => post(p, true)));
   } catch (x) { if (n === asked) $('allNote').textContent = 'the shared gallery couldn\'t load: ' + x.message; }
 }
