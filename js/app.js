@@ -1,7 +1,7 @@
 {
 const $ = i => document.getElementById(i), store = { get(k) { try { return JSON.parse(localStorage.getItem('coloring-' + k)); } catch { return null; } }, set(k, v) { try { localStorage.setItem('coloring-' + k, JSON.stringify(v)); } catch {} } };
 const COLORS = ['#ffd1dc #f26d8f', '#ffb3b0 #e23d3d', '#ffc7a8 #f0682f', '#ffdca3 #f79a1e', '#fff0a6 #f9cf27', '#eef2a2 #bccb32', '#cfe8a9 #74b043', '#b4dfb8 #2f8f55', '#b5e6d8 #1fa38a', '#b8ebf0 #1fa9c0', '#bfe0fa #2f86d6', '#c3cffa #3a55c4', '#d3c5f7 #6d4bc7', '#e6c3f2 #a13fc0', '#f8c0e4 #d63a9c', '#e9d3ff #4b2a7b', '#c9f2e4 #0d5c63', '#dbe7b8 #4c5f2a', '#fbe3cc #e0ac86', '#c98a5e #8d5534', '#5f3622 #3b2018', '#ead9c4 #b08d62', '#ffffff #d5d2d8', '#98939e #242028'].flatMap(s => s.split(' '));
-const E = new Engine($('paint'), $('lines'), $('live')), stage = $('stage'), sheet = $('sheet');
+const E = new Engine($('paint'), $('lines'), $('live'), $('tail')), stage = $('stage'), sheet = $('sheet');
 const prefs = Object.assign({ tool: 'marker', color: '#f26d8f', finger: true, quiet: false, set: {}, recent: [] }, store.get('prefs'));
 const cfg = t => prefs.set[t] ||= { size: TOOLS[t].size, alpha: TOOLS[t].alpha };
 let proj = null, dirty = false, timer = 0, view = { s: 1, x: 0, y: 0 }, penSeen = false;

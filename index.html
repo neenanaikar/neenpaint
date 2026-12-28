@@ -42,7 +42,7 @@ ul{list-style:none;margin:0;padding:0;display:grid;gap:22px 18px;grid-template-c
 #tools [aria-pressed=true]{background:var(--desk)}#tools [aria-pressed=true] svg{transform:translateX(20px)}
 .b{fill:var(--ink)}.m{fill:#a9a2b0}.w{fill:#f0cfa0}.e{fill:#f59bb0}.t{fill:var(--c);stroke:var(--ink);stroke-width:1}
 #stage{position:relative;overflow:hidden;touch-action:none;cursor:crosshair}
-#sheet{position:absolute;left:0;top:0;width:2048px;height:1536px;transform-origin:0 0;background:#fff;box-shadow:0 0 0 2px var(--line);will-change:transform}#sheet canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}#sheet #live{inset:auto}
+#sheet{position:absolute;left:0;top:0;width:2048px;height:1536px;transform-origin:0 0;background:#fff;box-shadow:0 0 0 2px var(--line);will-change:transform}#sheet canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}#ink{position:absolute;pointer-events:none}
 #ring{position:absolute;left:0;top:0;border:1.5px solid #35203b;box-shadow:0 0 0 1.5px #fff;border-radius:50%;pointer-events:none}
 #colors{grid-column:1/-1;display:flex;gap:16px;align-items:center;padding:8px 12px;background:var(--bar)}
 #sliders{flex:0 0 250px;display:grid;grid-template-columns:auto minmax(0,1fr) 42px;gap:0 8px;align-items:center;font-size:14px}#sliders input{width:100%;height:40px;margin:0;accent-color:var(--deep)}output{text-align:right}
@@ -90,7 +90,7 @@ dialog{border:3px solid var(--ink);border-radius:0;max-height:94dvh;overflow:aut
 <button id="undo">Undo</button><button id="redo">Redo</button><button id="fit">Fit</button><button id="finger"></button><button id="clear">Clear</button><button id="quiet" aria-pressed="false" aria-label="quiet mode">Quiet</button><button id="save">Save or share</button></div>
 <button id="wake">show buttons</button>
 <div id="tools" role="group" aria-label="Tools"></div>
-<div id="stage"><div id="sheet"><canvas id="paint"></canvas><canvas id="live" aria-hidden="true"></canvas><canvas id="lines"></canvas></div><div id="ring" hidden></div></div>
+<div id="stage"><div id="sheet"><canvas id="paint"></canvas><div id="ink" aria-hidden="true"><canvas id="live"></canvas><canvas id="tail"></canvas></div><canvas id="lines"></canvas></div><div id="ring" hidden></div></div>
 <div id="colors"><div id="sliders"><label for="size">Size</label><input id="size" type="range" min="1.5" max="16" step=".1"><output id="sizeOut"></output><label for="alpha">Strength</label><input id="alpha" type="range" min="5" max="100"><output id="alphaOut"></output></div>
 <label id="now" title="Mix your own color"><input id="custom" type="color" aria-label="Mix your own color"></label><div id="recent" class="sw"></div><div id="swatches" class="sw"></div></div>
 </main>
